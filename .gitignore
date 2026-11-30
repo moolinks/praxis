@@ -1,8 +1,7 @@
 node_modules
 .next
-data/*.db
-data/*.db-*
+data/
 .env.local
 *.log
-.DS_Store
 *.tsbuildinfo
+.DS_Store

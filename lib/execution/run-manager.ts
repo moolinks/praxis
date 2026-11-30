@@ -295,6 +295,12 @@ export function cancelRun(id: string): boolean {
     durationMs: Date.now() - (live.events[0]?.at ?? Date.now()),
     at: Date.now(),
   });
+
+  try {
+    rmSync(live.workdir, { recursive: true, force: true });
+  } catch {
+    /* the OS can finish the cleanup */
+  }
   return true;
 }
 
