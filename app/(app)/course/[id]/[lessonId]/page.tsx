@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { LessonReader } from '@/components/reader';
 import { all, get } from '@/lib/db';
+import { materializeExercises } from '@/lib/exercises';
 import type { Block, Brief } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +22,13 @@ export default async function LessonPage({
     id,
   );
   const pos = siblings.findIndex((s) => s.id === lessonId);
+
+  // Homework blocks become first-class exercises the first time a lesson opens.
+  try {
+    materializeExercises(lessonId);
+  } catch {
+    /* exercises are a convenience; never block the lesson */
+  }
 
   return (
     <LessonReader

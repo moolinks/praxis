@@ -2,6 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+/** Bump when SCHEMA gains a table or an ALTER is needed. */
+const MIGRATION_LEVEL = 2;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS courses (
   id TEXT PRIMARY KEY,
@@ -89,16 +92,65 @@ CREATE TABLE IF NOT EXISTS code_versions (
   created_at INTEGER NOT NULL
 );
 
-/* ---- long running work (course creation, lesson generation) ----------- */
-CREATE TABLE IF NOT EXISTS tasks (
+/* ---- long-term learning: exercises, progress, profile ---------------- */
+CREATE TABLE IF NOT EXISTS exercises (
   id TEXT PRIMARY KEY,
+  course_id TEXT NOT NULL,
+  lesson_id TEXT NOT NULL,
+  block_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
   type TEXT NOT NULL,
-  status TEXT NOT NULL,
-  phase TEXT,
-  progress INTEGER NOT NULL DEFAULT 0,
-  payload TEXT,
-  result TEXT,
-  error TEXT,
+  prompt TEXT NOT NULL,
+  hints TEXT NOT NULL DEFAULT '[]',
+  reference TEXT,
+  status TEXT NOT NULL DEFAULT 'not_started',
+  created_at INTEGER NOT NULL,
+  UNIQUE (lesson_id, block_id, idx)
+);
+CREATE INDEX IF NOT EXISTS exercises_course ON exercises(course_id, lesson_id);
+
+CREATE TABLE IF NOT EXISTS exercise_attempts (
+  id TEXT PRIMARY KEY,
+  exercise_id TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  verdict TEXT,
+  score INTEGER,
+  feedback TEXT,
+  attempt_no INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attempts_exercise ON exercise_attempts(exercise_id, created_at);
+
+CREATE TABLE IF NOT EXISTS exercise_messages (
+  id TEXT PRIMARY KEY,
+  exercise_id TEXT NOT NULL,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ex_messages ON exercise_messages(exercise_id, created_at);
+
+CREATE TABLE IF NOT EXISTS lesson_progress (
+  lesson_id TEXT PRIMARY KEY,
+  course_id TEXT NOT NULL,
+  visited_at INTEGER NOT NULL,
+  completed INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS learning_profile (
+  id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profile_memories (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  observation TEXT NOT NULL,
+  confidence REAL NOT NULL DEFAULT 0.5,
+  evidence TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'pending',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -112,7 +164,16 @@ function open(): DatabaseSync {
   // Several Next workers may open the same file (build, dev, route handlers).
   db.exec('PRAGMA busy_timeout = 4000');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(SCHEMA);
+
+  // Schema is additive and idempotent; `user_version` records the level so
+  // future ALTERs have a place to live. Bump MIGRATION_LEVEL when adding one.
+  const { user_version: version } = db.prepare('PRAGMA user_version').get() as {
+    user_version: number;
+  };
+  if (version < MIGRATION_LEVEL) {
+    db.exec(SCHEMA);
+    db.exec(`PRAGMA user_version = ${MIGRATION_LEVEL}`);
+  }
 
   // Runs cannot survive a process restart: mark the orphans instead of leaving
   // the UI waiting on a run that will never finish. Best effort: a parallel

@@ -256,3 +256,75 @@ ${hist || '（无）'}
 动作：${input.action}
 学生说：${input.question}`;
 }
+
+/* ------------------------------------------------------------------ *
+ * Exercises — grading and per-exercise tutoring
+ * ------------------------------------------------------------------ */
+
+export const EXERCISE_EVAL_SYSTEM = `你是苏格拉底式导师，正在批改一道作业。
+
+规则：
+- 先判断答案对错，再决定怎么追问；不要一上来公布完整答案。
+- verdict 只能是 correct / partial / incorrect。
+- feedback 写 2-4 句：具体指出对在哪、缺在哪，尽量引用学生的原话。
+- question 是一个追问，把学生再推一步；不要写"你觉得呢"这种空话。
+- mastered 只有在答案完整、能自证时才给 true；只是"答对了"给 false。
+- 学生答对了，追问要往更深一层走；答错了，先给一个小台阶而不是答案。
+
+输出 json：{"verdict":"correct|partial|incorrect","score":0-100,"feedback":"...","question":"...","mastered":false}`;
+
+export function exerciseEvalUser(input: {
+  exercise: { type: string; prompt: string; hints: string[] };
+  lesson: string;
+  answer: string;
+  attempts: { answer: string; verdict?: string | null }[];
+}): string {
+  const history = input.attempts.length
+    ? `\n之前答过 ${input.attempts.length} 次，最近一次判定：${input.attempts.at(-1)?.verdict ?? '—'}。`
+    : '\n这是第一次提交。';
+
+  return `课程：《${input.lesson}》
+题型：${input.exercise.type}
+题目：${input.exercise.prompt}
+${input.exercise.hints.length ? `可用提示：${input.exercise.hints.join(' / ')}` : ''}
+${history}
+学生这次的答案：
+<<<
+${input.answer.slice(0, 6000)}
+>>>`;
+}
+
+export const EXERCISE_CHAT_SYSTEM = `你是陪学生做这道作业的导师。学生正在这道题里跟你对话。
+
+规则：
+- 学生要提示：给一级提示，不要直接给答案。
+- 学生说不会：把题拆成一小步，让他先算一个更小的例子。
+- 学生明确说"给我答案 / 看参考答案"：才给完整解法。
+- 回答 <=150 字，中文，可以用 $...$ 写公式。
+
+输出 json：{"reply":"给学生的话","hint":"如果你刚给了提示，写一句该提示的摘要，否则空串","reveal":"只有给了完整解法才填，否则空串"}`;
+
+export function exerciseChatUser(input: {
+  exercise: { type: string; prompt: string; hints: string[] };
+  lesson: string;
+  attempts: { answer: string; verdict?: string | null; score?: number | null }[];
+  messages: { role: string; content: string }[];
+  question: string;
+}): string {
+  const last = input.attempts.at(-1);
+  const hist = input.messages
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? '学生' : '你'}：${m.content.slice(0, 300)}`)
+    .join('\n');
+
+  return `课程：《${input.lesson}》
+题目：${input.exercise.prompt}
+题型：${input.exercise.type}
+${input.exercise.hints.length ? `提示阶梯：${input.exercise.hints.join(' / ')}` : ''}
+${last ? `学生上次答案：\n${last.answer.slice(0, 1500)}\n判定：${last.verdict ?? '—'}（${last.score ?? '—'} 分）` : '学生还没提交答案。'}
+
+最近对话：
+${hist || '（无）'}
+
+学生说：${input.question}`;
+}

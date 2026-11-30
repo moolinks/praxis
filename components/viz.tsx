@@ -2,13 +2,14 @@
 
 import type { VizSpec } from '@/lib/types';
 
-const INK = '#e8e6e1';
-const MUTED = '#8b8a86';
-const ACCENT = '#e0a458';
+const INK = 'var(--ink)';
+const MUTED = 'var(--muted)';
+const ACCENT = 'var(--accent)';
+const GRID = 'var(--border)';
 
 function colorFor(v: number, min: number, max: number) {
   const t = max === min ? 0.5 : (v - min) / (max - min);
-  return `rgba(224, 164, 88, ${0.08 + t * 0.72})`;
+  return 0.08 + t * 0.72;
 }
 
 /** Hand-rolled SVG so the bundle stays tiny and the look stays consistent. */
@@ -57,8 +58,9 @@ function Matrix({ data }: { data: any }) {
               y={top + i * cell}
               width={cell - 2}
               height={cell - 2}
-              fill={colorFor(Number(v), min, max)}
-              stroke="#2a2b2e"
+              fill={ACCENT}
+              fillOpacity={colorFor(Number(v), min, max)}
+              stroke={GRID}
             />
             <text
               x={left + j * cell + cell / 2 - 1}
@@ -86,13 +88,14 @@ function Bars({ data }: { data: any }) {
   const barW = Math.min(48, (w - 40) / Math.max(labels.length, 1) - 10);
   return (
     <svg width={w} height={h} role="img">
-      <line x1="32" y1={h - 26} x2={w - 8} y2={h - 26} stroke="#2a2b2e" />
+      <line x1="32" y1={h - 26} x2={w - 8} y2={h - 26} stroke={GRID} />
       {values.map((v, i) => {
         const bh = (v / max) * (h - 60);
         const x = 40 + i * ((w - 48) / Math.max(values.length, 1));
         return (
           <g key={i}>
-            <rect x={x} y={h - 26 - bh} width={barW} height={bh} fill="rgba(224,164,88,0.55)" stroke={ACCENT} />
+            <rect x={x} y={h - 26 - bh} width={barW} height={bh} fill={ACCENT}
+              fillOpacity="0.35" stroke={ACCENT} />
             <text x={x + barW / 2} y={h - 32 - bh} textAnchor="middle" fill={INK} fontSize="10">
               {v}
             </text>
@@ -122,8 +125,8 @@ function Line({ data }: { data: any }) {
 
   return (
     <svg width={w} height={h} role="img">
-      <line x1={pad} y1={h - pad} x2={w - 8} y2={h - pad} stroke="#2a2b2e" />
-      <line x1={pad} y1={12} x2={pad} y2={h - pad} stroke="#2a2b2e" />
+      <line x1={pad} y1={h - pad} x2={w - 8} y2={h - pad} stroke={GRID} />
+      <line x1={pad} y1={12} x2={pad} y2={h - pad} stroke={GRID} />
       {series.map((s, si) => (
         <polyline
           key={s.name + si}
@@ -167,7 +170,7 @@ function Graph({ data }: { data: any }) {
         if (!a || !b) return null;
         return (
           <g key={i}>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#3a3b3f" strokeWidth="1.2" />
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={GRID} strokeWidth="1.2" />
             {e.label ? (
               <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 4} fill={MUTED} fontSize="9" textAnchor="middle">
                 {e.label}
@@ -180,7 +183,7 @@ function Graph({ data }: { data: any }) {
         const p = pos.get(n.id)!;
         return (
           <g key={n.id}>
-            <circle cx={p.x} cy={p.y} r="16" fill="#161719" stroke={ACCENT} />
+            <circle cx={p.x} cy={p.y} r="16" fill="none" stroke={ACCENT} />
             <text x={p.x} y={p.y + 4} textAnchor="middle" fill={INK} fontSize="10">
               {n.label ?? n.id}
             </text>

@@ -17,7 +17,7 @@ export default async function CoursePage({ params }: { params: Promise<{ id: str
   );
 
   return (
-    <main className="wrap" style={{ maxWidth: 860 }}>
+    <main className="page">
       <div className="crumbs" style={{ marginBottom: 18 }}>
         <Link href="/">praxis</Link>
         <span>/</span>
