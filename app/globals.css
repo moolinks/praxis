@@ -189,11 +189,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .continue-meta { color: var(--dim); font-size: 11.5px; margin-top: 6px; font-family: var(--mono); }
 
 .todo-list, .note-links { list-style: none; margin: 0; padding: 0; }
-.todo-list li a { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 6px; }
+.todo-list li a { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 6px; min-width: 0; }
 .todo-list li a:hover { background: var(--panel); }
 .todo-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
 .todo-dot.in_progress { background: var(--accent); }
-.todo-title { font-size: 13.5px; }
+.todo-title { font-size: 13.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-meta { margin-left: auto; color: var(--dim); font-size: 11.5px; }
 
 .note-links li { display: flex; justify-content: space-between; gap: 12px; padding: 6px; border-bottom: 1px solid var(--border-soft); font-size: 13.5px; }
@@ -414,8 +414,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .practice-list { list-style: none; margin: 0; padding: 0; }
 .practice-row { display: flex; gap: 12px; align-items: center; padding: 11px 8px; border-bottom: 1px solid var(--border-soft); }
 .practice-row:hover { background: var(--panel); }
-.practice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.practice-title { font-size: 14px; }
+.practice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.practice-title { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .practice-meta { color: var(--dim); font-size: 11.5px; }
 .practice-arrow { margin-left: auto; color: var(--dim); }
 .status-pill { font-size: 10.5px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--border); color: var(--dim); flex: none; font-family: var(--mono); }
@@ -481,6 +481,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .md li { margin: 2px 0; }
 .md code { font-family: var(--mono); font-size: 12.5px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 .md pre code { background: none; padding: 0; }
+.md-pre { margin: 8px 0; padding: 10px 12px; background: var(--code-bg); color: var(--code-ink); border-radius: 7px; overflow-x: auto; font-size: 12.8px; line-height: 1.6; }
+.md-pre code { font-family: var(--mono); white-space: pre; }
 .md table { border-collapse: collapse; font-size: 13px; }
 .md th, .md td { border: 1px solid var(--border); padding: 5px 9px; }
 .md blockquote { margin: 9px 0; padding-left: 12px; border-left: 2px solid var(--border); color: var(--muted); }

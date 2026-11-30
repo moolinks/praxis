@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Rich } from '@/components/md';
 import { exerciseCounts, listExercises } from '@/lib/exercises';
 
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,9 @@ export default async function PracticePage({
               <Link href={`/practice/${ex.id}`} className="practice-row">
                 <span className={`status-pill ${ex.status}`}>{statusLabel(ex.status)}</span>
                 <span className="practice-body">
-                  <span className="practice-title">{ex.prompt.slice(0, 70)}</span>
+                  <span className="practice-title">
+                    <Rich text={ex.prompt} />
+                  </span>
                   <span className="practice-meta">
                     {ex.courseTitle} · {ex.lessonTitle} ·{' '}
                     {({ why: '理解题', trace: '手推题', variant: '变形题', code: '编程题', math: '推导题' } as any)[

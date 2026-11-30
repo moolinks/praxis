@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Composer } from '@/components/composer';
+import { Rich } from '@/components/md';
 import { all } from '@/lib/db';
 import { listExercises } from '@/lib/exercises';
 
@@ -74,7 +75,9 @@ export default function Home() {
               <li key={ex.id}>
                 <Link href={`/practice/${ex.id}`}>
                   <span className={`todo-dot ${ex.status}`} />
-                  <span className="todo-title">{ex.prompt.slice(0, 46)}</span>
+                  <span className="todo-title">
+                    <Rich text={ex.prompt} />
+                  </span>
                   <span className="todo-meta">{ex.lessonTitle}</span>
                 </Link>
               </li>
