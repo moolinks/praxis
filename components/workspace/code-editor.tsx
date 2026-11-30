@@ -2,11 +2,30 @@
 
 import { autocompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { bracketMatching, indentOnInput } from '@codemirror/language';
+import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { python } from '@codemirror/lang-python';
 import { EditorState } from '@codemirror/state';
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view';
+import { tags } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
+
+/**
+ * CodeMirror colours tokens only when a HighlightStyle is installed; the
+ * Python language package alone leaves everything one colour.
+ */
+const CODE_STYLE = HighlightStyle.define([
+  { tag: tags.keyword, color: '#c792ea' },
+  { tag: [tags.string, tags.special(tags.string)], color: '#a5d6a7' },
+  { tag: tags.comment, color: '#6b7075', fontStyle: 'italic' },
+  { tag: [tags.number, tags.bool, tags.null], color: '#f0a35e' },
+  {
+    tag: [tags.function(tags.variableName), tags.definition(tags.function(tags.variableName))],
+    color: '#82aaff',
+  },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: '#ffcb6b' },
+  { tag: tags.operator, color: '#c9ccd0' },
+  { tag: [tags.propertyName, tags.attributeName], color: '#e0a458' },
+]);
 
 const THEME = EditorView.theme(
   {
@@ -51,6 +70,7 @@ export function CodeEditor({ value, onChange, minHeight = 120 }: Props) {
         bracketMatching(),
         autocompletion(),
         python(),
+        syntaxHighlighting(CODE_STYLE),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         THEME,
         EditorView.updateListener.of((update) => {
