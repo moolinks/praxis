@@ -4,7 +4,7 @@
 
 只有一个输入框：你写一句话、粘一段材料、拖几个文件进来，剩下的交给系统判断。讲义不是一篇文章，而是 13 种**可交互的块**；代码不是截图，而是页面上就能改、能跑、能让 AI 直接改的编辑器。
 
-![lesson](docs/lab.png)
+![workspace](docs/home.png)
 
 ## v0.5：从「课程页」到「学习工作台」
 
@@ -22,6 +22,8 @@
 | `/profile` | 学习画像与长期记忆 |
 
 **作业不再是讲义里的装饰。** 打开一节课时，`homework` 块会被物化成 `exercises` 记录；每道题有自己的状态机：
+
+![exercise](docs/exercise.png)
 
 ```
 not_started → in_progress → submitted → mastered
