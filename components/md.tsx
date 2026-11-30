@@ -9,9 +9,9 @@ import remarkMath from 'remark-math';
 const REHYPE_OPTIONS = { throwOnError: false, strict: false, output: 'html' as const };
 
 /** Full markdown block: paragraphs, lists, tables, and $math$. */
-export function Md({ children }: { children: string }) {
+export function Md({ children, className }: { children: string; className?: string }) {
   return (
-    <div className="md">
+    <div className={`md ${className ?? ''}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[[rehypeKatex, REHYPE_OPTIONS]]}
@@ -20,6 +20,12 @@ export function Md({ children }: { children: string }) {
       </ReactMarkdown>
     </div>
   );
+}
+
+/** Block-level math + prose used for exercise prompts (keeps $$ valid). */
+export function RichTextBlock({ text }: { text?: string }) {
+  if (!text) return null;
+  return <Md>{text}</Md>;
 }
 
 /**

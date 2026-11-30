@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TestCase } from '@/lib/types';
 
-export type RunPhase = 'idle' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out';
+export type RunPhase = 'idle' | 'starting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out';
 
 export interface RunSnapshot {
   id: string | null;
@@ -22,31 +22,63 @@ const EMPTY: RunSnapshot = { id: null, status: 'idle', stdout: '', stderr: '' };
 export function usePythonRun(lessonId?: string | null) {
   const [state, setState] = useState<RunSnapshot>(EMPTY);
   const source = useRef<EventSource | null>(null);
+  const createController = useRef<AbortController | null>(null);
+  const pendingCancel = useRef(false);
 
   const close = useCallback(() => {
     source.current?.close();
     source.current = null;
   }, []);
 
-  useEffect(() => () => close(), [close]);
+  useEffect(() => () => {
+    close();
+    createController.current?.abort();
+  }, [close]);
 
   const start = useCallback(
     async (code: string, tests?: TestCase[], stdin?: string) => {
       close();
-      setState({ ...EMPTY, status: 'running' });
+      pendingCancel.current = false;
+      setState({ ...EMPTY, status: 'starting' });
 
-      const res = await fetch('/api/runs', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code, tests, stdin, lessonId }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setState({ ...EMPTY, status: 'failed', error: data.error ?? '启动失败', stderr: data.error ?? '' });
+      const controller = new AbortController();
+      createController.current = controller;
+
+      let created: Response;
+      try {
+        created = await fetch('/api/runs', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ code, tests, stdin, lessonId }),
+        });
+      } catch (e) {
+        if ((e as any)?.name === 'AbortError') {
+          setState({ ...EMPTY, status: 'cancelled' });
+        } else {
+          setState({ ...EMPTY, status: 'failed', stderr: String(e) });
+        }
+        createController.current = null;
         return;
       }
 
-      setState((s) => ({ ...s, id: data.id }));
+      const data = await created.json().catch(() => ({}));
+      createController.current = null;
+
+      if (!created.ok) {
+        setState({ ...EMPTY, status: 'failed', error: data.error, stderr: data.error ?? '启动失败' });
+        return;
+      }
+
+      // Stop pressed while the request was in flight.
+      if (pendingCancel.current) {
+        await fetch(`/api/runs/${data.id}`, { method: 'DELETE' }).catch(() => {});
+        setState({ ...EMPTY, id: data.id, status: 'cancelled' });
+        return;
+      }
+
+      setState({ ...EMPTY, id: data.id, status: 'running' });
+
       const es = new EventSource(`/api/runs/${data.id}/events`);
       source.current = es;
 
@@ -83,11 +115,18 @@ export function usePythonRun(lessonId?: string | null) {
   );
 
   const stop = useCallback(async () => {
+    // Still creating: remember the intent and cancel the fetch itself.
+    if (state.status === 'starting') {
+      pendingCancel.current = true;
+      createController.current?.abort();
+      setState((s) => ({ ...s, status: 'cancelled' }));
+      return;
+    }
     if (!state.id) return;
     await fetch(`/api/runs/${state.id}`, { method: 'DELETE' }).catch(() => {});
     close();
     setState((s) => ({ ...s, status: 'cancelled' }));
-  }, [close, state.id]);
+  }, [close, state.id, state.status]);
 
-  return { ...state, start, stop, running: state.status === 'running' };
+  return { ...state, start, stop, running: state.status === 'running' || state.status === 'starting' };
 }

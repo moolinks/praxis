@@ -24,8 +24,15 @@ export default async function LessonPage({
   const pos = siblings.findIndex((s) => s.id === lessonId);
 
   // Homework blocks become first-class exercises the first time a lesson opens.
+  let exerciseIds: Record<string, string> = {};
   try {
     materializeExercises(lessonId);
+    exerciseIds = Object.fromEntries(
+      all<{ id: string; block_id: string; idx: number }>(
+        'SELECT id, block_id, idx FROM exercises WHERE lesson_id = ?',
+        lessonId,
+      ).map((r) => [`${r.block_id}:${r.idx}`, r.id]),
+    );
   } catch {
     /* exercises are a convenience; never block the lesson */
   }
@@ -50,6 +57,7 @@ export default async function LessonPage({
       prev={pos > 0 ? { id: siblings[pos - 1].id, title: siblings[pos - 1].title } : null}
       next={pos < siblings.length - 1 ? { id: siblings[pos + 1].id, title: siblings[pos + 1].title } : null}
       total={siblings.length}
+      exerciseIds={exerciseIds}
     />
   );
 }

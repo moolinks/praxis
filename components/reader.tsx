@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { readSse } from '@/lib/sse';
 import type { Block } from '@/lib/types';
 import { BlockView } from './blocks';
+import { Md } from './md';
 import { CodeLab } from './workspace/code-lab';
 
 interface Note {
@@ -30,12 +31,13 @@ interface Props {
   prev?: { id: string; title: string } | null;
   next?: { id: string; title: string } | null;
   total: number;
+  exerciseIds?: Record<string, string>;
 }
 
 const STEPS = ['读课程简报', '写讲义块', '校验结构'];
 const PHASE_INDEX: Record<string, number> = { read: 0, draft: 1, validate: 2 };
 
-export function LessonReader({ lesson, course, prev, next, total }: Props) {
+export function LessonReader({ lesson, course, prev, next, total, exerciseIds }: Props) {
   const [blocks, setBlocks] = useState<Block[]>(lesson.blocks ?? []);
   const [status, setStatus] = useState(lesson.status);
   const [step, setStep] = useState(0);
@@ -347,6 +349,7 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
                 block={block}
                 index={i}
                 lessonId={lesson.id}
+                exerciseIds={exerciseIds}
                 onAsk={(idx) => {
                   setActiveIndex(idx);
                   setChatOpen(true);
@@ -373,16 +376,18 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
               {messages.map((m, i) => (
                 <div key={i} className={`msg ${m.role}`}>
                   <span className="msg-role">{m.role === 'user' ? '你' : '老师'}</span>
-                  <p>{m.text}</p>
+                  <div className="msg-text">
+                    <Md>{m.text}</Md>
+                  </div>
                 </div>
               ))}
               {streaming ? (
                 <div className="msg assistant">
                   <span className="msg-role">老师</span>
-                  <p>
-                    {streaming}
+                  <div className="msg-text">
+                    <Md>{streaming}</Md>
                     <span className="caret" />
-                  </p>
+                  </div>
                 </div>
               ) : null}
               {!messages.length && !streaming ? (

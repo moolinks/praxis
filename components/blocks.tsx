@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import type { Block } from '@/lib/types';
 import { CodeBlock } from './code';
@@ -29,9 +30,10 @@ interface Props {
   lessonId: string;
   onAsk: (index: number) => void;
   onOpenLab?: (code: string, title?: string) => void;
+  exerciseIds?: Record<string, string>;
 }
 
-export function BlockView({ block, index, lessonId, onAsk, onOpenLab }: Props) {
+export function BlockView({ block, index, lessonId, onAsk, onOpenLab, exerciseIds }: Props) {
   const [focused, setFocused] = useState(false);
 
   return (
@@ -49,7 +51,7 @@ export function BlockView({ block, index, lessonId, onAsk, onOpenLab }: Props) {
         </button>
       </div>
 
-      <div className="blk-body">{renderBody(block, index, lessonId, onOpenLab)}</div>
+      <div className="blk-body">{renderBody(block, index, lessonId, onOpenLab, exerciseIds)}</div>
     </section>
   );
 }
@@ -59,6 +61,7 @@ function renderBody(
   index: number,
   lessonId: string,
   onOpenLab?: (code: string, title?: string) => void,
+  exerciseIds?: Record<string, string>,
 ) {
   switch (block.type) {
     case 'goal':
@@ -191,27 +194,35 @@ function renderBody(
     case 'homework':
       return (
         <div className="hw">
-          {(block.items ?? []).map((item: any, i: number) => (
-            <div className="hw-item" key={i}>
-              <div className="hw-line">
-                <span className="hw-kind">{kindLabel(item.kind)}</span>
-                <span>
-                  <Rich text={item.prompt} />
-                </span>
+          {(block.items ?? []).map((item: any, i: number) => {
+            const exerciseId = exerciseIds?.[`${block.id}:${i}`];
+            return (
+              <div className="hw-item" key={i}>
+                <div className="hw-line">
+                  <span className="hw-kind">{kindLabel(item.kind)}</span>
+                </div>
+                <div className="hw-prompt">
+                  <Md>{item.prompt}</Md>
+                </div>
+                {item.hint ? <Hint text={item.hint} /> : null}
+                {exerciseId ? (
+                  <Link className="hw-open" href={`/practice/${exerciseId}`}>
+                    去作答 →
+                  </Link>
+                ) : null}
+                {item.kind === 'code' && item.starter ? (
+                  <CodeBlock
+                    code={item.starter}
+                    editable
+                    blockId={`${block.id}:hw:${i}`}
+                    tests={item.tests}
+                    lessonId={lessonId}
+                    caption="把你的解写在这里再提交"
+                  />
+                ) : null}
               </div>
-              {item.hint ? <Hint text={item.hint} /> : null}
-              {item.kind === 'code' && item.starter ? (
-                <CodeBlock
-                  code={item.starter}
-                  editable
-                  blockId={`${block.id}:hw:${i}`}
-                  tests={item.tests}
-                  lessonId={lessonId}
-                  caption="把你的解写在这里再提交"
-                />
-              ) : null}
-            </div>
-          ))}
+            );
+          })}
         </div>
       );
 
