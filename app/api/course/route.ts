@@ -1,30 +1,49 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { type NextRequest } from 'next/server';
 import { buildBrief } from '@/lib/brief';
 import { now, run, uid } from '@/lib/db';
 import { buildOutline } from '@/lib/lesson';
+import { sseResponse } from '@/lib/sse';
 import type { SourceKind } from '@/lib/types';
 
 export const runtime = 'nodejs';
-export const maxDuration = 180;
+export const maxDuration = 240;
 
+/**
+ * Creates a course while reporting real phases.
+ *
+ * POST /api/course (SSE)
+ *   event: phase  {phase, label, progress}
+ *   event: done   {id, brief, lessons}
+ *   event: error  {message}
+ */
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const kind = body?.kind as SourceKind;
+  const body = await req.json().catch(() => ({}));
+  const kind = body?.kind as SourceKind;
+
+  return sseResponse(async (send, signal) => {
     if (!['topic', 'text', 'docs'].includes(kind)) {
-      return NextResponse.json({ error: 'kind 必须是 topic / text / docs' }, { status: 400 });
+      throw new Error('kind 必须是 topic / text / docs');
     }
 
-    const brief = await buildBrief({
-      kind,
-      topic: body.topic,
-      text: body.text,
-      docs: body.docs,
-      audience: body.audience || '想真正理解原理的成年人',
-      depth: body.depth || 'intro',
-    });
+    send('phase', { phase: 'parse', label: '读懂材料', progress: 12 });
 
-    const lessons = await buildOutline(brief);
+    const brief = await buildBrief(
+      {
+        kind,
+        topic: body.topic,
+        text: body.text,
+        docs: body.docs,
+        audience: body.audience || '想真正理解原理的成年人',
+        depth: body.depth || 'intro',
+      },
+      signal,
+    );
+
+    send('phase', { phase: 'brief', label: '拆出概念', progress: 55, brief });
+
+    const lessons = await buildOutline(brief, signal);
+    send('phase', { phase: 'outline', label: '生成大纲', progress: 86, lessons });
+
     const courseId = uid('c_');
     const ts = now();
 
@@ -54,10 +73,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ id: courseId, brief, lessons });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '创建课程失败';
-    console.error('[course]', message);
-    return NextResponse.json({ error: message }, { status: 400 });
-  }
+    send('phase', { phase: 'done', label: '已保存', progress: 100 });
+    send('done', { id: courseId, brief, lessons });
+  }, req.signal);
 }

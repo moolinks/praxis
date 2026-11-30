@@ -49,6 +49,49 @@ CREATE TABLE IF NOT EXISTS runs (
   result TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+
+/* ---- execution: a run is a first-class, cancellable task -------------- */
+CREATE TABLE IF NOT EXISTS code_runs (
+  id TEXT PRIMARY KEY,
+  lesson_id TEXT,
+  code TEXT NOT NULL,
+  status TEXT NOT NULL,
+  result TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS code_runs_created ON code_runs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS code_documents (
+  id TEXT PRIMARY KEY,
+  course_id TEXT,
+  lesson_id TEXT,
+  name TEXT NOT NULL,
+  content TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS code_versions (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL,
+  content TEXT NOT NULL,
+  source TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+/* ---- long running work (course creation, lesson generation) ----------- */
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  status TEXT NOT NULL,
+  phase TEXT,
+  progress INTEGER NOT NULL DEFAULT 0,
+  payload TEXT,
+  result TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 function open(): DatabaseSync {

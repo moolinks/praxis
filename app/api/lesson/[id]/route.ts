@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { all, get, now, run } from '@/lib/db';
 import { buildBlocks } from '@/lib/lesson';
+import { sseResponse } from '@/lib/sse';
 import type { Brief, LessonMeta } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -22,19 +23,31 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   });
 }
 
+/**
+ * Generates one lesson's blocks, streaming real phases.
+ *
+ * POST /api/lesson/:id (SSE)
+ *   event: phase {phase, label, progress}
+ *   event: done  {id, blocks, cached}
+ *   event: error {message}
+ */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  try {
-    const body = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+
+  return sseResponse(async (send, signal) => {
     const lesson = get<any>('SELECT * FROM lessons WHERE id = ?', id);
-    if (!lesson) return NextResponse.json({ error: '课程节不存在' }, { status: 404 });
+    if (!lesson) throw new Error('课程节不存在');
 
     if (lesson.status === 'ready' && !body?.force) {
-      return NextResponse.json({ id, blocks: JSON.parse(lesson.blocks), cached: true });
+      send('done', { id, blocks: JSON.parse(lesson.blocks), cached: true });
+      return;
     }
 
     const course = get<any>('SELECT * FROM courses WHERE id = ?', lesson.course_id);
-    if (!course) return NextResponse.json({ error: '课程不存在' }, { status: 404 });
+    if (!course) throw new Error('课程不存在');
+
+    send('phase', { phase: 'read', label: '读课程简报', progress: 10 });
 
     const brief = JSON.parse(course.brief) as Brief;
     const previous = all<any>(
@@ -51,7 +64,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       kind: lesson.kind,
     };
 
-    const blocks = await buildBlocks(brief, meta, previous);
+    send('phase', { phase: 'draft', label: '写讲义块', progress: 35 });
+    const blocks = await buildBlocks(brief, meta, previous, signal);
+
+    send('phase', { phase: 'validate', label: '校验结构', progress: 88 });
+
     run('UPDATE lessons SET blocks = ?, status = ? WHERE id = ?', JSON.stringify(blocks), 'ready', id);
     run(
       `INSERT INTO messages (id, lesson_id, role, content, meta, created_at) VALUES (?, ?, 'system', ?, ?, ?)`,
@@ -62,10 +79,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       now(),
     );
 
-    return NextResponse.json({ id, blocks, cached: false });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '生成讲义失败';
-    console.error('[lesson]', message);
-    return NextResponse.json({ error: message }, { status: 502 });
-  }
+    send('done', { id, blocks, cached: false });
+  }, req.signal);
 }

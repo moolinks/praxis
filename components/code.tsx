@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { highlight } from '@/lib/highlight';
-import type { RunResult, TestCase } from '@/lib/types';
+import type { TestCase } from '@/lib/types';
+import { usePythonRun } from './use-python-run';
 
 interface Props {
   code: string;
@@ -14,6 +15,7 @@ interface Props {
   stdin?: string;
   lessonId?: string;
   compact?: boolean;
+  onOpenLab?: (code: string, title?: string) => void;
 }
 
 export function CodeBlock({
@@ -26,29 +28,11 @@ export function CodeBlock({
   stdin,
   lessonId,
   compact,
+  onOpenLab,
 }: Props) {
   const [source, setSource] = useState(code);
-  const [result, setResult] = useState<RunResult | null>(null);
-  const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  async function run() {
-    setBusy(true);
-    setResult(null);
-    try {
-      const res = await fetch('/api/run', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code: source, tests, stdin, lessonId }),
-      });
-      const data = await res.json();
-      setResult(res.ok ? data : { stdout: '', stderr: data.error ?? '执行失败', exit: 1, durationMs: 0 });
-    } catch (e) {
-      setResult({ stdout: '', stderr: String(e), exit: 1, durationMs: 0 });
-    } finally {
-      setBusy(false);
-    }
-  }
+  const run = usePythonRun(lessonId);
 
   async function copy() {
     await navigator.clipboard?.writeText(source);
@@ -56,8 +40,8 @@ export function CodeBlock({
     setTimeout(() => setCopied(false), 1200);
   }
 
-  const passed = result?.cases?.filter((c) => c.pass).length ?? 0;
-  const total = result?.cases?.length ?? 0;
+  const passed = run.cases?.filter((c) => c.pass).length ?? 0;
+  const total = run.cases?.length ?? 0;
 
   return (
     <div className={`code ${compact ? 'code-compact' : ''}`}>
@@ -65,11 +49,27 @@ export function CodeBlock({
         <span className="code-lang">{lang}</span>
         {caption ? <span className="code-caption">{caption}</span> : null}
         <span className="code-actions">
-          <button onClick={copy} className="ghost">{copied ? '已复制' : '复制'}</button>
-          {runnable ? (
-            <button onClick={run} disabled={busy} className="run">
-              {busy ? '运行中…' : tests?.length ? '提交判题' : '▶ 运行'}
+          <button onClick={copy} className="ghost tiny">
+            {copied ? '已复制' : '复制'}
+          </button>
+          {onOpenLab ? (
+            <button className="ghost tiny" onClick={() => onOpenLab(source, caption)}>
+              在工作区打开
             </button>
+          ) : null}
+          {runnable ? (
+            run.running ? (
+              <button onClick={run.stop} className="stop tiny">
+                ■ 停止
+              </button>
+            ) : (
+              <button
+                onClick={() => void run.start(source, tests, stdin)}
+                className="run tiny"
+              >
+                {tests?.length ? '提交判题' : '▶ 运行'}
+              </button>
+            )
           ) : null}
         </span>
       </div>
@@ -88,15 +88,15 @@ export function CodeBlock({
         </pre>
       )}
 
-      {result ? (
+      {run.status !== 'idle' ? (
         <div className="code-out">
           {total > 0 ? (
             <div className="cases">
               <div className={`cases-sum ${passed === total ? 'ok' : 'bad'}`}>
                 {passed === total ? '全部通过' : `${passed}/${total} 通过`}
-                <span className="dim"> · {result.durationMs}ms</span>
+                {run.durationMs ? <span className="dim"> · {run.durationMs}ms</span> : null}
               </div>
-              {result.cases!.map((c, i) => (
+              {run.cases!.map((c, i) => (
                 <div key={i} className={`case ${c.pass ? 'ok' : 'bad'}`}>
                   <span className="case-mark">{c.pass ? '✓' : '✕'}</span>
                   <span className="case-name">{c.name ?? `case ${i + 1}`}</span>
@@ -110,16 +110,19 @@ export function CodeBlock({
             </div>
           ) : null}
 
-          {result.stdout ? <pre className="out">{result.stdout}</pre> : null}
-          {result.stderr ? <pre className="err">{result.stderr}</pre> : null}
-          {result.images?.length ? (
+          {run.stdout ? <pre className="out">{run.stdout}</pre> : null}
+          {run.stderr ? <pre className="err">{run.stderr}</pre> : null}
+          {run.status === 'running' ? <p className="dim small">运行中…</p> : null}
+          {run.images?.length ? (
             <div className="figs">
-              {result.images.map((img, i) => (
+              {run.images.map((img, i) => (
                 <img key={i} src={`data:image/png;base64,${img}`} alt={`figure ${i + 1}`} />
               ))}
             </div>
           ) : null}
-          {!result.stdout && !result.stderr && !total ? <div className="dim">（无输出）</div> : null}
+          {!run.stdout && !run.stderr && !total && run.status !== 'running' ? (
+            <div className="dim">（无输出）</div>
+          ) : null}
         </div>
       ) : null}
     </div>

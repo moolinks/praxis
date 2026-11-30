@@ -10,6 +10,24 @@ export const maxDuration = 180;
 
 const MARKER = '<<<PATCH>>>';
 
+/** Prior turns for this lesson, so reopening a lesson resumes the conversation. */
+export async function GET(req: NextRequest) {
+  const lessonId = req.nextUrl.searchParams.get('lessonId');
+  if (!lessonId) return NextResponse.json({ messages: [] });
+  const rows = all<any>(
+    "SELECT role, content, meta, created_at FROM messages WHERE lesson_id = ? AND role IN ('user','assistant') ORDER BY created_at",
+    lessonId,
+  );
+  return NextResponse.json({
+    messages: rows.map((m) => ({
+      role: m.role,
+      text: m.content,
+      meta: m.meta ? JSON.parse(m.meta) : null,
+      at: m.created_at,
+    })),
+  });
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const { lessonId, blockIndex = -1, action = 'ask', question = '' } = body;
@@ -60,7 +78,7 @@ export async function POST(req: NextRequest) {
         for await (const delta of streamText(
           TUTOR_SYSTEM,
           tutorUser({ brief, lesson: lessonMeta, block, blockIndex, action, question, history }),
-          { temperature: 0.6, maxTokens: 4000 },
+          { temperature: 0.6, maxTokens: 4000, signal: req.signal },
         )) {
           acc += delta;
           if (markerAt === -1) markerAt = acc.indexOf(MARKER);

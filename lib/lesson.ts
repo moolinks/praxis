@@ -22,8 +22,8 @@ const BLOCK_TYPES = new Set<BlockType>([
 
 const LESSON_KINDS = new Set(['concept', 'algorithm', 'problem', 'paper']);
 
-export async function buildOutline(brief: Brief): Promise<LessonMeta[]> {
-  const raw = await chatJSON<any>(OUTLINE_SYSTEM, outlineUser(brief), { temperature: 0.4 });
+export async function buildOutline(brief: Brief, signal?: AbortSignal): Promise<LessonMeta[]> {
+  const raw = await chatJSON<any>(OUTLINE_SYSTEM, outlineUser(brief), { temperature: 0.4, signal });
   const list = Array.isArray(raw?.lessons) ? raw.lessons : [];
 
   const lessons: LessonMeta[] = list.slice(0, 8).map((l: any, i: number) => ({
@@ -43,11 +43,12 @@ export async function buildBlocks(
   brief: Brief,
   lesson: LessonMeta,
   previous: string[],
+  signal?: AbortSignal,
 ): Promise<Block[]> {
   const raw = await chatJSON<any>(
     lessonSystem(),
     lessonUser({ brief, lesson, previous }),
-    { temperature: 0.5, maxTokens: 8000 },
+    { temperature: 0.5, maxTokens: 8000, signal },
   );
   const blocks = normalizeBlocks(raw?.blocks);
   if (!blocks.length) throw new Error('模型没有返回可用讲义，请重试');

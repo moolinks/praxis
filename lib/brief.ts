@@ -22,7 +22,7 @@ const DEPTH_LABEL = {
   deep: '想深入（要原理级理解，能推导）',
 };
 
-export async function buildBrief(input: BriefInput): Promise<Brief> {
+export async function buildBrief(input: BriefInput, signal?: AbortSignal): Promise<Brief> {
   const audience = `${input.audience}（${DEPTH_LABEL[input.depth]}）`;
 
   let user: string;
@@ -39,7 +39,7 @@ export async function buildBrief(input: BriefInput): Promise<Brief> {
     user = briefDocsUser({ docs: input.docs, audience, depth: input.depth });
   }
 
-  const raw = await chatJSON<any>(briefSystem(), user, { temperature: 0.35 });
+  const raw = await chatJSON<any>(briefSystem(), user, { temperature: 0.35, signal });
   return normalizeBrief(raw, input);
 }
 

@@ -28,9 +28,10 @@ interface Props {
   index: number;
   lessonId: string;
   onAsk: (index: number) => void;
+  onOpenLab?: (code: string, title?: string) => void;
 }
 
-export function BlockView({ block, index, lessonId, onAsk }: Props) {
+export function BlockView({ block, index, lessonId, onAsk, onOpenLab }: Props) {
   const [focused, setFocused] = useState(false);
 
   return (
@@ -48,12 +49,17 @@ export function BlockView({ block, index, lessonId, onAsk }: Props) {
         </button>
       </div>
 
-      <div className="blk-body">{renderBody(block, index, lessonId)}</div>
+      <div className="blk-body">{renderBody(block, index, lessonId, onOpenLab)}</div>
     </section>
   );
 }
 
-function renderBody(block: Block, index: number, lessonId: string) {
+function renderBody(
+  block: Block,
+  index: number,
+  lessonId: string,
+  onOpenLab?: (code: string, title?: string) => void,
+) {
   switch (block.type) {
     case 'goal':
       return <p className="goal-text">{block.text}</p>;
@@ -70,7 +76,9 @@ function renderBody(block: Block, index: number, lessonId: string) {
       return (
         <div className="paper">
           <Md>{block.text ?? ''}</Md>
-          {block.code ? <CodeBlock code={block.code} caption={block.caption} lessonId={lessonId} /> : null}
+          {block.code ? (
+            <CodeBlock code={block.code} caption={block.caption} lessonId={lessonId} onOpenLab={onOpenLab} />
+          ) : null}
         </div>
       );
 
@@ -78,7 +86,9 @@ function renderBody(block: Block, index: number, lessonId: string) {
       return (
         <>
           <Md>{block.text ?? ''}</Md>
-          {block.code ? <CodeBlock code={block.code} lessonId={lessonId} /> : null}
+          {block.code ? (
+            <CodeBlock code={block.code} lessonId={lessonId} onOpenLab={onOpenLab} />
+          ) : null}
           {block.waste ? (
             <p className="waste">
               <span>浪费在</span> {block.waste}
@@ -125,6 +135,7 @@ function renderBody(block: Block, index: number, lessonId: string) {
           caption={block.caption}
           runnable={block.runnable !== false}
           lessonId={lessonId}
+          onOpenLab={onOpenLab}
         />
       );
 

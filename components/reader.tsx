@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { readSse } from '@/lib/sse';
 import type { Block } from '@/lib/types';
 import { BlockView } from './blocks';
+import { CodeLab } from './workspace/code-lab';
 
 interface Note {
   id: string;
@@ -30,7 +32,8 @@ interface Props {
   total: number;
 }
 
-const STEPS = ['读懂材料', '拆出概念', '设计类比', '写推导', '配代码与手推', '出作业'];
+const STEPS = ['读课程简报', '写讲义块', '校验结构'];
+const PHASE_INDEX: Record<string, number> = { read: 0, draft: 1, validate: 2 };
 
 export function LessonReader({ lesson, course, prev, next, total }: Props) {
   const [blocks, setBlocks] = useState<Block[]>(lesson.blocks ?? []);
@@ -44,6 +47,10 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
   const [activeIndex, setActiveIndex] = useState(-1);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
+  const [labSeed, setLabSeed] = useState<{ code: string; title?: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const genAbortRef = useRef<AbortController | null>(null);
 
   const [notes, setNotes] = useState<Note[]>([]);
   const [noteText, setNoteText] = useState('');
@@ -61,32 +68,80 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
       .catch(() => {});
   }, [course.id]);
 
+  // Resume the conversation that belongs to this lesson.
+  useEffect(() => {
+    fetch(`/api/chat?lessonId=${lesson.id}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.messages) && d.messages.length) {
+          setMessages(d.messages.map((m: any) => ({ role: m.role, text: m.text })));
+        }
+      })
+      .catch(() => {});
+  }, [lesson.id]);
+
+  // ⌘⇧J opens the code lab from anywhere on the page; Esc closes it.
+  // ?lab=1 opens it directly, which is handy for bookmarking a work session.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('lab') === '1') setLabOpen(true);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setLabOpen((open) => !open);
+      }
+      if (e.key === 'Escape') setLabOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
 
   useEffect(() => {
-    if (status !== 'generating') return;
-    const t = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 2600);
-    return () => clearInterval(t);
+    if (status === 'generating') setStep(0);
   }, [status]);
 
   async function generate(force = false) {
     setStatus('generating');
     setError('');
+    setStep(0);
+
+    const controller = new AbortController();
+    genAbortRef.current = controller;
+
     try {
       const res = await fetch(`/api/lesson/${lesson.id}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ force }),
+        signal: controller.signal,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? '生成失败');
-      setBlocks(data.blocks);
+      if (!res.ok || !res.body) throw new Error(`生成失败（${res.status}）`);
+
+      let next: Block[] | null = null;
+      let failure = '';
+      await readSse(res, (event, data) => {
+        if (event === 'phase') setStep(PHASE_INDEX[data.phase] ?? 0);
+        else if (event === 'done') next = data.blocks;
+        else if (event === 'error') failure = data.message;
+      });
+
+      if (failure) throw new Error(failure);
+      if (!next) throw new Error('没有拿到讲义');
+      setBlocks(next);
       setStatus('ready');
     } catch (e) {
+      if ((e as any)?.name === 'AbortError') {
+        setStatus('error');
+        setError('已停止生成');
+        return;
+      }
       setError(e instanceof Error ? e.message : '生成失败');
       setStatus('error');
+    } finally {
+      genAbortRef.current = null;
     }
   }
 
@@ -98,10 +153,15 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
     setMessages((m) => [...m, { role: 'user', text: question }]);
     setStreaming('');
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let reply = '';
+
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           lessonId: lesson.id,
           blockIndex: activeIndex,
@@ -114,7 +174,6 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let reply = '';
 
       for (;;) {
         const { done, value } = await reader.read();
@@ -141,9 +200,15 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
         }
       }
     } catch (e) {
-      setMessages((m) => [...m, { role: 'assistant', text: `出错了：${String(e)}` }]);
+      if ((e as any)?.name === 'AbortError') {
+        setMessages((m) => [...m, { role: 'assistant', text: reply ? `${reply}\n\n（已停止）` : '（已停止）' }]);
+        setStreaming('');
+      } else {
+        setMessages((m) => [...m, { role: 'assistant', text: `出错了：${String(e)}` }]);
+      }
     } finally {
       setBusy(false);
+      abortRef.current = null;
     }
   }
 
@@ -174,7 +239,7 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
   const lessonNotes = notes.filter((n) => !n.lessonId || n.lessonId === lesson.id);
 
   return (
-    <div className="reader">
+    <div className={`reader ${labOpen ? 'lab-open' : ''}`}>
       <header className="reader-top">
         <div className="crumbs">
           <Link href="/">praxis</Link>
@@ -187,6 +252,9 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
           <span className="dim">
             {lesson.idx + 1}/{total} · {kindLabel(lesson.kind)}
           </span>
+          <button className="ghost" onClick={() => setLabOpen(true)} title="⌘⇧J">
+            代码实验
+          </button>
           <button className="ghost" onClick={() => exportMarkdown(course.title, lesson, blocks)}>
             导出讲义
           </button>
@@ -222,6 +290,9 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
                   </li>
                 ))}
               </ol>
+              <button className="ghost tiny" onClick={() => genAbortRef.current?.abort()}>
+                停止
+              </button>
             </div>
           ) : null}
 
@@ -237,10 +308,19 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
 
           {blocks.map((block, i) => (
             <div key={block.id} onFocusCapture={() => setActiveIndex(i)} onClick={() => setActiveIndex(i)}>
-              <BlockView block={block} index={i} lessonId={lesson.id} onAsk={(idx) => {
-                setActiveIndex(idx);
-                setChatOpen(true);
-              }} />
+              <BlockView
+                block={block}
+                index={i}
+                lessonId={lesson.id}
+                onAsk={(idx) => {
+                  setActiveIndex(idx);
+                  setChatOpen(true);
+                }}
+                onOpenLab={(code, title) => {
+                  setLabSeed({ code, title });
+                  setLabOpen(true);
+                }}
+              />
             </div>
           ))}
 
@@ -288,7 +368,7 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
               rows={3}
             />
             <button className="ghost tiny" onClick={addNote}>
-              保存笔记 ⌘↵
+              保存笔记
             </button>
           </div>
         </aside>
@@ -321,6 +401,11 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
               <div ref={chatEnd} />
             </div>
             <div className="dock-actions">
+              {busy ? (
+                <button className="chip stop" onClick={() => abortRef.current?.abort()}>
+                  ■ 停止生成
+                </button>
+              ) : null}
               {[
                 ['simplify', '换个讲法'],
                 ['explain_more', '再讲细一点'],
@@ -363,9 +448,19 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
           </div>
         ) : null}
         <button className="dock-toggle" onClick={() => setChatOpen((o) => !o)}>
-          {chatOpen ? '收起导师' : '⌘ 问老师'}
+          {chatOpen ? '收起导师' : '问老师'}
         </button>
       </div>
+
+      <CodeLab
+        open={labOpen}
+        onClose={() => setLabOpen(false)}
+        courseId={course.id}
+        lessonId={lesson.id}
+        lessonTitle={lesson.title}
+        seedCode={labSeed?.code}
+        seedTitle={labSeed?.title}
+      />
     </div>
   );
 }

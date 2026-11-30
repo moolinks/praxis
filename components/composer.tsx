@@ -1,187 +1,237 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
-
-type Tab = 'topic' | 'text' | 'docs';
+import { useMemo, useRef, useState } from 'react';
+import { classifyInput, INTENT_LABEL, type IntentKind } from '@/lib/input/classify';
+import { readSse } from '@/lib/sse';
 
 const EXAMPLES = [
-  '并查集到底是什么',
+  '并查集到底在解决什么问题',
   '双指针为什么不会漏解',
-  '注意力机制在算什么',
-  '把这篇 Transformer 论文讲给我听',
+  '把注意力机制讲清楚',
+  '这两篇论文的方法有什么冲突',
 ];
 
-const PHASES = ['读懂材料', '拆出概念', '生成大纲'];
+const DEPTHS: [string, string][] = [
+  ['intro', '零基础'],
+  ['working', '有基础'],
+  ['deep', '想深入'],
+];
 
 export function Composer() {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('topic');
-  const [topic, setTopic] = useState('');
   const [text, setText] = useState('');
-  const [docs, setDocs] = useState<{ title: string; text: string; chars: number }[]>([]);
+  const [files, setFiles] = useState<{ title: string; text: string; chars: number }[]>([]);
+  const [override, setOverride] = useState<IntentKind | null>(null);
   const [audience, setAudience] = useState('想真正理解原理的成年人');
-  const [depth, setDepth] = useState<'intro' | 'working' | 'deep'>('intro');
+  const [depth, setDepth] = useState('intro');
+  const [showPrefs, setShowPrefs] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [phase, setPhase] = useState(0);
+  const [phaseText, setPhaseText] = useState('');
+  const [progress, setProgress] = useState(0);
   const [err, setErr] = useState('');
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
+  const detected = useMemo(
+    () => classifyInput({ text, fileCount: files.length }),
+    [text, files.length],
+  );
+  const kind = override ?? detected.kind;
   const canSubmit =
-    !busy && ((tab === 'topic' && topic.trim().length > 1) || (tab === 'text' && text.trim().length > 30) || (tab === 'docs' && docs.length > 0));
+    !busy &&
+    ((kind === 'docs' && files.length > 0) ||
+      (kind !== 'docs' && text.trim().length > 1));
 
-  async function upload(files: FileList | null) {
-    if (!files?.length) return;
+  async function upload(list: FileList | null) {
+    if (!list?.length) return;
     setErr('');
     const form = new FormData();
-    Array.from(files).forEach((f) => form.append('files', f));
+    Array.from(list).forEach((f) => form.append('files', f));
     const res = await fetch('/api/parse', { method: 'POST', body: form });
     const data = await res.json();
     if (!res.ok) {
       setErr(data.error ?? '解析失败');
       return;
     }
-    setDocs((d) => [...d, ...data.docs].slice(0, 6));
+    setFiles((f) => [...f, ...data.docs].slice(0, 6));
+    setOverride(null);
   }
 
   async function submit() {
     if (!canSubmit) return;
     setBusy(true);
     setErr('');
-    setPhase(0);
-    const timer = setInterval(() => setPhase((p) => Math.min(p + 1, PHASES.length - 1)), 4500);
+    setPhaseText('读懂材料');
+    setProgress(4);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const res = await fetch('/api/course', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
-          kind: tab,
-          topic: tab === 'topic' ? topic : undefined,
-          text: tab === 'text' ? text : undefined,
-          docs: tab === 'docs' ? docs.map((d) => ({ title: d.title, text: d.text })) : undefined,
+          kind,
+          topic: kind === 'topic' ? text : undefined,
+          text: kind === 'text' ? text : undefined,
+          docs: kind === 'docs' ? files.map((f) => ({ title: f.title, text: f.text })) : undefined,
           audience,
           depth,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? '创建失败');
-      router.push(`/course/${data.id}`);
+
+      if (!res.ok || !res.body) throw new Error(`创建失败（${res.status}）`);
+
+      let courseId: string | null = null;
+      await readSse(res, (event, data) => {
+        if (event === 'phase') {
+          if (data.label) setPhaseText(data.label);
+          if (typeof data.progress === 'number') setProgress(data.progress);
+        } else if (event === 'done') {
+          courseId = data.id;
+        } else if (event === 'error') {
+          setErr(data.message);
+        }
+      });
+
+      if (courseId) router.push(`/course/${courseId}`);
+      else throw new Error('没有拿到课程 ID');
     } catch (e) {
-      setErr(e instanceof Error ? e.message : '创建失败');
+      if ((e as any)?.name === 'AbortError') setErr('已停止');
+      else setErr(e instanceof Error ? e.message : '创建失败');
       setBusy(false);
     } finally {
-      clearInterval(timer);
+      abortRef.current = null;
     }
   }
 
   return (
     <section>
-      <div className="tabs">
-        {(
-          [
-            ['topic', '一个主题'],
-            ['text', '一段文字'],
-            ['docs', '上传文档'],
-          ] as [Tab, string][]
-        ).map(([key, label]) => (
-          <button key={key} className={`tab ${tab === key ? 'on' : ''}`} onClick={() => setTab(key)} disabled={busy}>
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'topic' ? (
-        <input
-          className="field"
-          placeholder="想学什么？例如：并查集为什么能做路径压缩"
-          value={topic}
-          onChange={(e) => setTopic(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
-          disabled={busy}
-        />
-      ) : null}
-
-      {tab === 'text' ? (
+      <div
+        className={`intake ${dragging ? 'on' : ''}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          void upload(e.dataTransfer.files);
+        }}
+      >
         <textarea
-          className="field"
-          rows={9}
-          placeholder="把讲义、笔记、论文摘要、博客正文粘进来（至少 30 字）…"
+          className="intake-input"
+          rows={5}
+          placeholder="想弄懂什么？输入一个问题、粘贴一段材料，或者直接拖入 PDF / Word / Markdown…"
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit();
+          }}
           disabled={busy}
         />
-      ) : null}
 
-      {tab === 'docs' ? (
-        <div
-          className={`drop ${dragging ? 'on' : ''}`}
-          onClick={() => fileRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            void upload(e.dataTransfer.files);
-          }}
-        >
-          <p style={{ margin: 0 }}>{docs.length ? `已解析 ${docs.length} 份，可继续添加` : '拖入 PDF / DOCX / TXT / MD，或点击选择'}</p>
-          <p className="dim small" style={{ margin: '6px 0 0' }}>
-            最多 6 份；多份会做跨文档对齐和冲突检测
-          </p>
+        {files.length ? (
+          <div className="docs">
+            {files.map((f, i) => (
+              <span className="doc" key={i}>
+                {f.title}
+                <span className="dim">{Math.round(f.chars / 1000)}k</span>
+                <button
+                  className="ghost tiny"
+                  onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}
+                  disabled={busy}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="intake-bar">
+          <button className="attach" onClick={() => fileRef.current?.click()} disabled={busy}>
+            📎 附件
+          </button>
           <input
             ref={fileRef}
             type="file"
             multiple
-            accept=".pdf,.docx,.doc,.txt,.md,.markdown"
             hidden
+            accept=".pdf,.docx,.doc,.txt,.md,.markdown"
             onChange={(e) => void upload(e.target.files)}
           />
-        </div>
-      ) : null}
 
-      {docs.length ? (
-        <div className="docs">
-          {docs.map((d, i) => (
-            <span className="doc" key={i}>
-              {d.title}
-              <span className="dim">{Math.round(d.chars / 1000)}k</span>
-              <button className="ghost tiny" onClick={() => setDocs((x) => x.filter((_, j) => j !== i))}>
-                ×
-              </button>
+          {detected.confidence > 0.45 || files.length ? (
+            <span className="intent" title={detected.reason}>
+              识别为
+              <select
+                value={kind}
+                onChange={(e) => setOverride(e.target.value as IntentKind)}
+                disabled={busy}
+                className="intent-select"
+              >
+                {(['topic', 'text', 'docs'] as IntentKind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {INTENT_LABEL[k]}
+                  </option>
+                ))}
+              </select>
             </span>
-          ))}
-        </div>
-      ) : null}
+          ) : null}
 
-      <div className="row">
-        <select className="field" value={audience} onChange={(e) => setAudience(e.target.value)} disabled={busy}>
-          <option>完全零基础，不要默认我懂任何前置</option>
-          <option>想真正理解原理的成年人</option>
-          <option>会写代码但没有系统学过这个主题</option>
-          <option>要做研究，需要推导级细节</option>
-        </select>
-        <select className="field" value={depth} onChange={(e) => setDepth(e.target.value as any)} disabled={busy}>
-          <option value="intro">零基础</option>
-          <option value="working">有基础</option>
-          <option value="deep">想深入</option>
-        </select>
-        <button className="run" onClick={submit} disabled={!canSubmit}>
-          {busy ? '备课中…' : '开始'}
-        </button>
+          <button className="prefs-toggle" onClick={() => setShowPrefs((s) => !s)} disabled={busy}>
+            学习偏好
+          </button>
+
+          <button className="run" onClick={submit} disabled={!canSubmit}>
+            {busy ? '备课中…' : '开始 ↗'}
+          </button>
+        </div>
+
+        {showPrefs ? (
+          <div className="prefs">
+            <label>
+              受众
+              <select className="field" value={audience} onChange={(e) => setAudience(e.target.value)}>
+                <option>完全零基础，不要默认我懂任何前置</option>
+                <option>想真正理解原理的成年人</option>
+                <option>会写代码但没有系统学过这个主题</option>
+                <option>要做研究，需要推导级细节</option>
+              </select>
+            </label>
+            <label>
+              深度
+              <select className="field" value={depth} onChange={(e) => setDepth(e.target.value)}>
+                {DEPTHS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
       </div>
 
       {busy ? (
-        <ol className="prep" style={{ marginTop: 20, listStyle: 'none', padding: 12 }}>
-          {PHASES.map((p, i) => (
-            <li key={p} className={i <= phase ? 'on' : ''} style={{ color: i <= phase ? 'var(--ink)' : 'var(--dim)', fontSize: 13 }}>
-              {i < phase ? '✓' : i === phase ? '◐' : '○'} {p}
-            </li>
-          ))}
-        </ol>
+        <div className="prep" style={{ marginTop: 18 }}>
+          <div className="prep-row">
+            <span>{phaseText || '备课中…'}</span>
+            <span className="dim small">{progress}%</span>
+            <button className="ghost tiny" onClick={() => abortRef.current?.abort()}>
+              停止
+            </button>
+          </div>
+          <div className="progress">
+            <div style={{ width: `${Math.max(progress, 4)}%` }} />
+          </div>
+        </div>
       ) : null}
 
       {err ? <p className="err">{err}</p> : null}
@@ -189,14 +239,7 @@ export function Composer() {
       {!busy ? (
         <div className="examples">
           {EXAMPLES.map((e) => (
-            <button
-              key={e}
-              className="example"
-              onClick={() => {
-                setTab('topic');
-                setTopic(e);
-              }}
-            >
+            <button key={e} className="example" onClick={() => setText(e)}>
               {e}
             </button>
           ))}
