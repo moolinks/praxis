@@ -243,7 +243,14 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
           mode,
           code: currentCode(),
           instruction,
-          error: run.err || undefined,
+          context: {
+            stdout: run.out,
+            stderr: run.err,
+            exitCode:
+              run.status === 'completed' ? 0 : run.status === 'timed_out' ? 124 : run.status === 'failed' ? 1 : undefined,
+            timedOut: run.status === 'timed_out',
+            cases: run.cases,
+          },
           lessonId,
           documentId: docId,
         }),
@@ -439,6 +446,7 @@ function statusLabel(status: RunState['status']) {
       failed: '失败',
       cancelled: '已停止',
       timed_out: '超时',
+      interrupted: '已中断',
     }[status] ?? status
   );
 }

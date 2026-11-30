@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
         mode,
         code,
         instruction,
-        error: typeof body?.error === 'string' ? body.error : undefined,
+        context: body?.context && typeof body.context === 'object' ? body.context : undefined,
         lesson: lesson ? { title: lesson.title, objective: lesson.objective } : null,
       },
       req.signal,

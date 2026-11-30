@@ -20,12 +20,20 @@ const MODE_HINT: Record<CodeMode, string> = {
   test: '为现有代码补充测试用例（assert 或 pytest 风格），返回完整文件。',
 };
 
+export interface ExecutionContext {
+  stdout?: string;
+  stderr?: string;
+  exitCode?: number;
+  timedOut?: boolean;
+  cases?: { name?: string; pass: boolean; got: unknown; expect: unknown }[];
+}
+
 export async function runCodeAgent(
   input: {
     mode: CodeMode;
     code: string;
     instruction: string;
-    error?: string;
+    context?: ExecutionContext;
     lesson?: { title: string; objective: string } | null;
   },
   signal?: AbortSignal,
@@ -37,7 +45,7 @@ export async function runCodeAgent(
 ${input.code.slice(0, 12000)}
 \`\`\`
 
-${input.error ? `最近一次运行的错误：\n${input.error.slice(0, 2000)}\n` : ''}
+${describeRun(input.context)}
 模式：${input.mode}。${MODE_HINT[input.mode]}
 学生要求：${input.instruction || '（没有额外要求，按模式处理）'}`;
 
@@ -53,4 +61,29 @@ ${input.error ? `最近一次运行的错误：\n${input.error.slice(0, 2000)}\n
     code,
     changed: Boolean(raw?.changed) && code !== input.code,
   };
+}
+
+/** Turns the last run into something the model can actually reason about. */
+function describeRun(ctx?: ExecutionContext): string {
+  if (!ctx || (!ctx.stdout && !ctx.stderr && !ctx.cases?.length && ctx.exitCode === undefined)) {
+    return '最近一次运行：还没跑过。\n';
+  }
+  const lines = ['最近一次运行：'];
+  if (ctx.timedOut) lines.push('- 结果：超时被终止');
+  else lines.push(`- 退出码：${ctx.exitCode ?? '?'}`);
+
+  if (ctx.cases?.length) {
+    const failed = ctx.cases.filter((c) => !c.pass);
+    lines.push(`- 测试：${ctx.cases.length - failed.length}/${ctx.cases.length} 通过`);
+    for (const c of failed.slice(0, 4)) {
+      lines.push(`  · ${c.name ?? 'case'}: 期望 ${String(c.expect)}，实际 ${String(c.got)}`);
+    }
+  }
+  if (ctx.stderr?.trim()) {
+    lines.push(`- stderr（截断）：\n${ctx.stderr.trim().slice(0, 1200)}`);
+  }
+  if (ctx.stdout?.trim()) {
+    lines.push(`- stdout（截断）：\n${ctx.stdout.trim().slice(0, 800)}`);
+  }
+  return lines.join('\n') + '\n';
 }

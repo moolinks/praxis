@@ -5,6 +5,7 @@ import {
   briefTextUser,
   briefTopicUser,
 } from './prompts';
+import { BriefSchema } from './schema';
 import type { Brief, SourceKind } from './types';
 
 export interface BriefInput {
@@ -47,7 +48,14 @@ export async function buildBrief(input: BriefInput, signal?: AbortSignal): Promi
   }
 
   const raw = await chatJSON<any>(briefSystem(), user, { temperature: 0.35, signal });
-  return normalizeBrief(raw, input);
+  const brief = normalizeBrief(raw, input);
+
+  const check = BriefSchema.safeParse(brief);
+  if (!check.success) {
+    const issue = check.error.issues[0];
+    throw new Error(`课程简报结构不合格：${issue?.path.join('.') || 'brief'} — ${issue?.message}`);
+  }
+  return brief;
 }
 
 function normalizeBrief(raw: any, input: BriefInput): Brief {

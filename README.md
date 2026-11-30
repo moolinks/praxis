@@ -84,6 +84,42 @@ DELETE /api/runs/:id        → 终止进程树
 - **状态机**：`starting → running → completed / failed / timed_out / cancelled`，启动阶段点停止也会在 id 回来后立即取消。
 - **上限**：并发 4、单次 30s、输出 120k 字符。
 
+### 事件会落库，断线能续传
+
+每个事件都写进 `run_events(run_id, seq, type, payload)`，SSE 每帧带 `id: <seq>`：
+
+```
+GET /api/runs/:id/events                 # 从头重放，再挂上实时事件
+GET /api/runs/:id/events?after=12        # 或带 Last-Event-ID 头，从 12 之后继续
+```
+
+- 刷新页面、网络抖动：自动从断点继续，不重复也不丢。
+- 进程重启：启动时把遗留的 `running` 标成 `interrupted`，已结束的运行仍能回放历史输出。
+- 并发保护：`busy_timeout` + 清理容错，多 worker 同时打开数据库不会互相锁死。
+
+## 内容校验：不合格的块进不了页面
+
+模型输出先过 Zod（`lib/schema.ts`）：
+
+| 层 | 校验 | 失败时 |
+| --- | --- | --- |
+| 课程简报 | `BriefSchema`（必须有标题、至少一个概念） | 直接报错，不落库 |
+| 讲义块 | 13 种块的 discriminated schema（`trace` 必须有 `rows`，`homework` 必须有 `items`…） | 只丢坏块，并**把它自己的错误回给模型**重写一次 |
+| 导师 patch | 同一套 schema | 非法块被静默丢弃，讲义不会被写坏 |
+| 数学 | KaTeX `throwOnError: false` | 显示原文，不崩页 |
+
+修复请求只发一次，避免无限重试；修完仍然不合格就只保留通过的部分。
+
+## AI 拿得到运行结果
+
+`/api/code` 现在收结构化上下文，而不是一段 stderr：
+
+```ts
+{ stdout, stderr, exitCode, timedOut, cases: [{ name, pass, got, expect }] }
+```
+
+AI 因此能直接说「第 2 个用例期望 3 你给了 1，因为用了减法」，而不需要你再复制粘贴报错。
+
 ## AI 操作
 
 | 位置 | 能力 |
@@ -128,12 +164,21 @@ components/
 - **AI 不静默改代码**：只出 Draft + Diff，人来点接受。
 - **讲义是数据不是 HTML**：所以才能"改一块"、"遮住答案"、"公式统一渲染"。
 
+## 测试
+
+```bash
+pnpm test        # 21 个单元测试：diff / 输入识别 / 块 schema / 环境白名单
+pnpm typecheck
+pnpm build
+```
+
+测试刻意覆盖了三条容易回归的线：**学生代码读不到密钥**、**坏块不会进讲义**、**长文本不会被判成主题**。
+
 ## 已知限制
 
 - 判题**没有网络隔离与内存上限**：本地单人可用，不能直接暴露公网。
-- 运行事件只在内存里缓冲，进程重启后历史运行只剩最终结果（有 `end` 兜底，不会卡住）。
-- 任务没有独立 Worker / 断点恢复。
-- Block 结构目前只校验 `type`，没有完整 Zod schema。
+- POSIX 的进程组终止逻辑已按 `detached` + `SIGTERM/SIGKILL` 实现，但只在 Windows 上实测过，Linux/macOS 需要再验一次。
+- 没有独立 Worker / 断点恢复：生成任务中途重启会丢失，运行事件可以回放但不再继续。
 
 ## License
 

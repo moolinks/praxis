@@ -5,22 +5,26 @@ import { all, get, now, run as dbRun, uid } from '@/lib/db';
 import { safePythonEnv } from './env';
 import type { TestCase } from '@/lib/types';
 
-export type RunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out';
+export type RunStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'timed_out'
+  | 'interrupted';
 
-export type RunEvent =
-  | { type: 'start'; at: number }
-  | { type: 'out'; text: string; at: number }
-  | { type: 'err'; text: string; at: number }
-  | { type: 'status'; status: RunStatus; at: number }
-  | {
-      type: 'end';
-      status: RunStatus;
-      code: number;
-      durationMs: number;
-      cases?: { name?: string; pass: boolean; got: unknown; expect: unknown }[];
-      images?: string[];
-      at: number;
-    };
+export type RunEvent = {
+  type: 'start' | 'out' | 'err' | 'status' | 'end';
+  text?: string;
+  status?: RunStatus;
+  code?: number;
+  durationMs?: number;
+  cases?: { name?: string; pass: boolean; got: unknown; expect: unknown }[];
+  images?: string[];
+  at: number;
+  seq?: number;
+};
 
 export interface RunSpec {
   code: string;
@@ -38,6 +42,7 @@ interface LiveRun {
   child?: ChildProcess;
   workdir: string;
   outputChars: number;
+  seq: number;
   finishedAt?: number;
 }
 
@@ -97,6 +102,7 @@ export function createRun(spec: RunSpec): string {
     listeners: new Set(),
     workdir,
     outputChars: 0,
+    seq: 0,
   };
   runs.set(id, live);
 
@@ -206,11 +212,28 @@ function handleLine(live: LiveRun, line: string) {
 }
 
 function push(live: LiveRun, event: RunEvent) {
-  live.events.push(event);
+  live.seq += 1;
+  const stamped = { ...event, seq: live.seq };
+  live.events.push(stamped);
   if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS);
+
+  // Persist so a reload or a restart can replay what happened.
+  try {
+    dbRun(
+      'INSERT OR REPLACE INTO run_events (run_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+      live.id,
+      stamped.seq,
+      stamped.type,
+      JSON.stringify(stamped),
+      Date.now(),
+    );
+  } catch {
+    /* persistence must never break a run */
+  }
+
   for (const listener of live.listeners) {
     try {
-      listener(event);
+      listener(stamped);
     } catch {
       /* a broken subscriber must not kill the run */
     }
@@ -312,6 +335,16 @@ export function subscribe(id: string, listener: (event: RunEvent) => void): (() 
   if (!live) return null;
   live.listeners.add(listener);
   return () => live.listeners.delete(listener);
+}
+
+/** Events persisted for a run, strictly after `after` (Last-Event-ID resume). */
+export function replayEvents(id: string, after = 0): RunEvent[] {
+  const rows = all<{ payload: string }>(
+    'SELECT payload FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq',
+    id,
+    after,
+  );
+  return rows.map((r) => JSON.parse(r.payload) as RunEvent);
 }
 
 function killTree(pid: number) {

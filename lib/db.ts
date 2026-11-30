@@ -62,6 +62,16 @@ CREATE TABLE IF NOT EXISTS code_runs (
 );
 CREATE INDEX IF NOT EXISTS code_runs_created ON code_runs(created_at DESC);
 
+/* Every event of every run, so a refresh or a restart can replay output. */
+CREATE TABLE IF NOT EXISTS run_events (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (run_id, seq)
+);
+
 CREATE TABLE IF NOT EXISTS code_documents (
   id TEXT PRIMARY KEY,
   course_id TEXT,
@@ -99,8 +109,19 @@ function open(): DatabaseSync {
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, 'app.db'));
   db.exec('PRAGMA journal_mode = WAL');
+  // Several Next workers may open the same file (build, dev, route handlers).
+  db.exec('PRAGMA busy_timeout = 4000');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec(SCHEMA);
+
+  // Runs cannot survive a process restart: mark the orphans instead of leaving
+  // the UI waiting on a run that will never finish. Best effort: a parallel
+  // worker holding the write lock must never break startup.
+  try {
+    db.exec("UPDATE code_runs SET status = 'interrupted' WHERE status IN ('running', 'starting')");
+  } catch {
+    /* another worker is writing; it will do the same sweep */
+  }
   return db;
 }
 

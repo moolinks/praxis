@@ -1,24 +1,8 @@
 import { uid } from './db';
 import { chatJSON } from './llm';
 import { lessonSystem, lessonUser, OUTLINE_SYSTEM, outlineUser } from './prompts';
-import type { Block, BlockType, Brief, LessonMeta } from './types';
-
-const BLOCK_TYPES = new Set<BlockType>([
-  'goal',
-  'analogy',
-  'problem',
-  'bruteforce',
-  'derive',
-  'predict',
-  'template',
-  'code',
-  'trace',
-  'viz',
-  'complexity',
-  'pitfall',
-  'homework',
-  'note',
-]);
+import { validateBlocks } from './schema';
+import type { Block, Brief, LessonMeta } from './types';
 
 const LESSON_KINDS = new Set(['concept', 'algorithm', 'problem', 'paper']);
 
@@ -45,27 +29,39 @@ export async function buildBlocks(
   previous: string[],
   signal?: AbortSignal,
 ): Promise<Block[]> {
-  const raw = await chatJSON<any>(
-    lessonSystem(),
-    lessonUser({ brief, lesson, previous }),
-    { temperature: 0.5, maxTokens: 8000, signal },
-  );
-  const blocks = normalizeBlocks(raw?.blocks);
-  if (!blocks.length) throw new Error('模型没有返回可用讲义，请重试');
-  return ensureSkeleton(blocks);
+  const system = lessonSystem();
+  const user = lessonUser({ brief, lesson, previous });
+
+  const first = await chatJSON<any>(system, user, { temperature: 0.5, maxTokens: 8000, signal });
+  let { blocks, problems } = validateBlocks(first?.blocks);
+
+  // One targeted repair: hand the model its own structural errors back.
+  if (problems.length) {
+    const repairUser = `${user}
+
+上一次输出的这些块结构不合格：
+${problems.slice(0, 8).join('\n')}
+
+请只输出修正后的完整 {"blocks":[...]}：保持已有内容与顺序，修好上述结构问题，不要新增解释。`;
+    const second = await chatJSON<any>(system, repairUser, { temperature: 0.3, maxTokens: 8000, signal });
+    const repaired = validateBlocks(second?.blocks);
+    if (repaired.blocks.length >= blocks.length) {
+      blocks = repaired.blocks;
+      problems = repaired.problems;
+    }
+  }
+
+  if (!blocks.length) {
+    throw new Error(`模型返回的讲义结构不合格：${problems.slice(0, 3).join('；') || '没有可用块'}`);
+  }
+
+  const withIds = blocks.map((b) => ({ ...b, id: uid('b_') }) as Block);
+  return ensureSkeleton(withIds);
 }
 
+/** Used for tutor patches: keep only blocks that pass the schema. */
 export function normalizeBlocks(input: unknown): Block[] {
-  const arr = Array.isArray(input) ? input : [];
-  const out: Block[] = [];
-  for (const raw of arr) {
-    if (!raw || typeof raw !== 'object') continue;
-    const type = (raw as any).type as BlockType;
-    if (!BLOCK_TYPES.has(type)) continue;
-    const block = { ...(raw as Record<string, unknown>), type, id: uid('b_') } as Block;
-    out.push(block);
-  }
-  return out;
+  return validateBlocks(input).blocks.map((b) => ({ ...b, id: uid('b_') }) as Block);
 }
 
 /** A lesson must at least open with a goal and close with homework; fill gaps. */
