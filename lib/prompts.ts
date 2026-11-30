@@ -80,6 +80,7 @@ TEXT>>>
 
 export function briefDocsUser(input: {
   docs: { title: string; text: string }[];
+  instruction?: string;
   audience: string;
   depth: string;
 }): string {
@@ -90,21 +91,26 @@ export function briefDocsUser(input: {
     )
     .join('\n\n');
 
+  const ask = input.instruction?.trim()
+    ? `\n学生的额外要求（必须在 concepts / why / assessmentIdeas 里体现，不要忽略）：\n「${input.instruction.trim().slice(0, 1200)}」\n`
+    : '';
+
   return `学习材料类型：**用户上传的 ${input.docs.length} 份文档**。
 
 学生画像：${input.audience}
 期望深度：${input.depth}
-
+${ask}
 文档内容：
 
 ${body}
 
 要求：
 1. 先做跨文档对齐：哪些概念所有文档都讲、哪些只有一篇讲、哪些说法不一致。
-2. sources 每条对应一份文档的关键段（id 用 d1/d2… 或 s1/s2，title 写文档名，quote <=30 字）。
-3. 多篇文档冲突时写进 conflicts，并指出差异根源（口径不同？版本不同？场景不同？）。
-4. 只有一篇文档提到、但很关键的概念，也要进 concepts，但在 why 里注明"仅见于 <文档名>"。
-5. 不要把文档里的目录、参考文献、致谢当成概念。`;
+2. 如果学生提了额外要求，课程结构要围绕这个要求组织，而不是平铺所有内容。
+3. sources 每条对应一份文档的关键段（id 用 d1/d2… 或 s1/s2，title 写文档名，quote <=30 字）。
+4. 多篇文档冲突时写进 conflicts，并指出差异根源（口径不同？版本不同？场景不同？）。
+5. 只有一篇文档提到、但很关键的概念，也要进 concepts，但在 why 里注明"仅见于 <文档名>"。
+6. 不要把文档里的目录、参考文献、致谢当成概念。`;
 }
 
 /* ------------------------------------------------------------------ *
@@ -167,6 +173,8 @@ ${VIZ_DATA}
 硬性要求：
 - 8-13 个块，顺序遵循：goal → analogy → problem → (bruteforce) → derive → predict → (template) → (code) → (trace) → (viz) → complexity → pitfall → homework。
 - 每个 text 字段 <=120 字，用 markdown，可用 $...$ 写公式。不要长篇大论。
+- 数学只用一种写法：行内 $O(n^2)$，独立公式 $$...$$。不要用 \\( \\) 或 \\[ \\]。
+- 公式必须能被 KaTeX 解析：分式用 \\frac{}{}，下标 x_i，求和 \\sum_{i=1}^{n}，不要写裸 LaTeX 环境。
 - 代码必须是完整可运行的 Python（含必要的 import），关键行有注释。
 - 若本课 kind 是 algorithm 或 problem：必须含 code 与 trace；homework 至少一道 kind:"code"，带 tests。
 - 若 kind 是 paper：多给 derive 与 viz，少给 code。

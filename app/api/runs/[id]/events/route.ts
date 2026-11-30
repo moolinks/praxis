@@ -34,6 +34,17 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
       for (const event of snapshot.events) send(event);
       if (!snapshot.running) {
+        // A finished run restored from the database has no buffered events;
+        // close it explicitly so the client never waits forever.
+        if (!snapshot.events.some((e) => e.type === 'end')) {
+          send({
+            type: 'end',
+            status: snapshot.status,
+            code: snapshot.status === 'completed' ? 0 : 1,
+            durationMs: 0,
+            at: Date.now(),
+          });
+        }
         close();
         return;
       }

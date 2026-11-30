@@ -12,6 +12,8 @@ export interface BriefInput {
   topic?: string;
   text?: string;
   docs?: { title: string; text: string }[];
+  /** What the learner typed, kept even when documents are attached. */
+  instruction?: string;
   audience: string;
   depth: 'intro' | 'working' | 'deep';
 }
@@ -36,7 +38,12 @@ export async function buildBrief(input: BriefInput, signal?: AbortSignal): Promi
     user = briefTextUser({ text: input.text.trim(), audience, depth: input.depth });
   } else {
     if (!input.docs?.length) throw new Error('请至少上传一份文档');
-    user = briefDocsUser({ docs: input.docs, audience, depth: input.depth });
+    user = briefDocsUser({
+      docs: input.docs,
+      instruction: input.instruction,
+      audience,
+      depth: input.depth,
+    });
   }
 
   const raw = await chatJSON<any>(briefSystem(), user, { temperature: 0.35, signal });

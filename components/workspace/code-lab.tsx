@@ -27,7 +27,7 @@ interface Props {
 
 type RunState = {
   id: string | null;
-  status: 'idle' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out';
+  status: 'idle' | 'starting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out';
   out: string;
   err: string;
   cases?: { name?: string; pass: boolean; got: unknown; expect: unknown }[];
@@ -57,6 +57,8 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
   const view = useRef<EditorView | null>(null);
   const stream = useRef<EventSource | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCancel = useRef(false);
+  const aiAbort = useRef<AbortController | null>(null);
 
   const [docId, setDocId] = useState<string | null>(null);
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -159,7 +161,8 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
 
   async function start() {
     closeStream();
-    setRun({ id: null, status: 'running', out: '', err: '' });
+    pendingCancel.current = false;
+    setRun({ id: null, status: 'starting', out: '', err: '' });
     const res = await fetch('/api/runs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -171,7 +174,14 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
       return;
     }
 
-    setRun((r) => ({ ...r, id: data.id }));
+    // Stop may have been pressed while the request was in flight.
+    if (pendingCancel.current) {
+      await fetch(`/api/runs/${data.id}`, { method: 'DELETE' }).catch(() => {});
+      setRun({ id: data.id, status: 'cancelled', out: '', err: '' });
+      return;
+    }
+
+    setRun((r) => ({ ...r, id: data.id, status: 'running' }));
     const es = new EventSource(`/api/runs/${data.id}/events`);
     stream.current = es;
 
@@ -202,7 +212,12 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
   }
 
   async function stop() {
-    if (!run.id) return;
+    if (!run.id) {
+      // The run id has not come back yet: remember the intent and cancel on arrival.
+      pendingCancel.current = true;
+      setRun((r) => ({ ...r, status: 'cancelled' }));
+      return;
+    }
     await fetch(`/api/runs/${run.id}`, { method: 'DELETE' }).catch(() => {});
     closeStream();
     setRun((r) => ({ ...r, status: 'cancelled' }));
@@ -212,13 +227,18 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
   async function askAI() {
     if (aiBusy) return;
     if (mode === 'ask' && !instruction.trim()) return;
+
+    const controller = new AbortController();
+    aiAbort.current = controller;
     setAiBusy(true);
     setAiReply('');
     setProposal(null);
+
     try {
       const res = await fetch('/api/code', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           mode,
           code: currentCode(),
@@ -238,8 +258,10 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
         setProposal({ code: data.code, diff: data.diff, stats: data.stats });
       }
     } catch (e) {
-      setAiReply(`出错了：${String(e)}`);
+      if ((e as any)?.name === 'AbortError') setAiReply('（已停止，草稿未应用）');
+      else setAiReply(`出错了：${String(e)}`);
     } finally {
+      aiAbort.current = null;
       setAiBusy(false);
     }
   }
@@ -271,7 +293,7 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
 
   if (!open) return null;
 
-  const running = run.status === 'running';
+  const running = run.status === 'running' || run.status === 'starting';
 
   return (
     <div className="lab">
@@ -311,9 +333,15 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
             className="lab-ai-input"
             disabled={aiBusy}
           />
-          <button className="run tiny" onClick={askAI} disabled={aiBusy}>
-            {aiBusy ? '…' : 'AI'}
-          </button>
+          {aiBusy ? (
+            <button className="stop tiny" onClick={() => aiAbort.current?.abort()}>
+              ■ 停止
+            </button>
+          ) : (
+            <button className="run tiny" onClick={askAI}>
+              AI
+            </button>
+          )}
         </div>
 
         {aiReply ? <p className="lab-ai-reply">{aiReply}</p> : null}
@@ -405,6 +433,7 @@ function statusLabel(status: RunState['status']) {
   return (
     {
       idle: '就绪',
+      starting: '启动中',
       running: '运行中',
       completed: '已完成',
       failed: '失败',

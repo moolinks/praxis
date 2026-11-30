@@ -4,17 +4,22 @@
   --bg: #0b0b0c;
   --panel: #121315;
   --panel-2: #17181b;
-  --line: #24252a;
-  --line-soft: #1c1d21;
-  --ink: #e9e6df;
-  --muted: #8d8b85;
-  --dim: #6a6864;
+  --line: #26272c;
+  --line-soft: #1e1f23;
+  --ink: #eceae5;
+  --muted: #9a978f;
+  --dim: #7d7a73;
   --accent: #e0a458;
   --accent-soft: rgba(224, 164, 88, 0.12);
   --green: #7dd3a0;
   --red: #e07a6a;
-  --serif: 'Iowan Old Style', 'Palatino Linotype', 'Songti SC', 'Noto Serif SC', Georgia, serif;
-  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Consolas, monospace;
+
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  --font-code: 'SF Mono', Menlo, Monaco, 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
+  /* legacy alias so existing rules keep working */
+  --serif: var(--font-ui);
+  --mono: var(--font-code);
 }
 
 * { box-sizing: border-box; }
@@ -24,10 +29,11 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  font-size: 15px;
-  line-height: 1.75;
+  font-family: var(--font-ui);
+  font-size: 15.5px;
+  line-height: 1.72;
   -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
 }
 
 a { color: inherit; text-decoration: none; }
@@ -121,14 +127,18 @@ select.field { width: auto; padding: 8px 12px; font-size: 13px; }
 
 /* ----------------------------- reader --------------------------------- */
 
-.reader { max-width: 1240px; margin: 0 auto; padding: 20px 24px 140px; transition: padding-right 220ms ease; }
-/* The lab is an overlay: give it room, drop the notes rail while coding. */
-.reader.lab-open { padding-right: 444px; }
-.reader.lab-open .reader-grid { grid-template-columns: 130px minmax(0, 1fr); gap: 28px; }
-.reader.lab-open .notes { display: none; }
+.reader { max-width: 1240px; margin: 0 auto; padding: 20px 24px 140px; }
+.reader.wide { max-width: none; }
+/* With the lab open the article reflows into the remaining width instead of
+   leaving a dead band in the middle. */
+.reader.with-lab { padding-right: calc(var(--lab-w, 480px) + 10px); }
+.reader.with-lab .reader-grid { grid-template-columns: 132px minmax(0, 1fr); gap: 36px; }
+.reader.with-lab .stage { max-width: 860px; }
+/* Without the lab the article still shouldn't stretch to 1400px of line length. */
+.reader.wide:not(.with-lab) .stage { max-width: 900px; }
 @media (max-width: 1180px) {
-  .reader.lab-open { padding-right: 24px; }
-  .reader.lab-open .notes { display: flex; }
+  .reader.with-lab { padding-right: 24px; }
+  .reader.with-lab .reader-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .reader-top {
   display: flex; justify-content: space-between; align-items: center;
@@ -140,7 +150,7 @@ select.field { width: auto; padding: 8px 12px; font-size: 13px; }
 .crumbs .cur { color: var(--ink); font-family: var(--mono); }
 .top-right { display: flex; gap: 10px; align-items: center; }
 
-.reader-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr) 270px; gap: 44px; }
+.reader-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 44px; }
 
 .toc { position: sticky; top: 24px; align-self: start; font-size: 12.5px; }
 .toc-kicker { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); margin: 0 0 4px; }
@@ -247,7 +257,10 @@ select.field { width: auto; padding: 8px 12px; font-size: 13px; }
 .code-lang { font-family: var(--mono); color: var(--dim); }
 .code-caption { color: var(--muted); }
 .code-actions { margin-left: auto; display: flex; gap: 6px; }
-.code-pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.65; }
+.code-pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--font-code); font-size: 13px; line-height: 1.65; }
+.cm-host { padding: 8px 6px; overflow: auto; }
+.cm-host .cm-scroller { font-family: var(--font-code); }
+.code-saved { font-size: 11px; color: var(--dim); margin-left: auto; margin-right: 8px; }
 .code-pre code { font-family: inherit; white-space: pre; }
 .code-edit {
   width: 100%; background: #0e0f11; color: var(--ink); border: none; outline: none; resize: vertical;
@@ -307,6 +320,29 @@ select.field { width: auto; padding: 8px 12px; font-size: 13px; }
 /* ------------------------------- dock --------------------------------- */
 
 .dock { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(860px, calc(100vw - 32px)); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.reader.with-lab .dock {
+  left: calc((100vw - var(--lab-w, 480px)) / 2);
+  width: min(720px, calc(100vw - var(--lab-w, 480px) - 48px));
+}
+
+/* Notes live in a drawer now: the old board column duplicated the lesson. */
+.notes-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 92vw);
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -20px 0 50px rgba(0, 0, 0, 0.45);
+  z-index: 70;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.notes-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--dim); letter-spacing: 0.1em; text-transform: uppercase; }
 .dock-panel {
   width: 100%; background: rgba(17, 18, 20, 0.97); border: 1px solid var(--line);
   border-radius: 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); backdrop-filter: blur(8px);
@@ -426,14 +462,27 @@ select.field { width: auto; padding: 8px 12px; font-size: 13px; }
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(420px, 94vw);
+  width: var(--lab-w, 480px);
   background: #0c0d0f;
   border-left: 1px solid var(--line);
-  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.5);
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.45);
   z-index: 60;
   display: flex;
   flex-direction: column;
 }
+
+/* Drag handle sitting on the lab's left edge. */
+.lab-grip {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: var(--lab-w, 480px);
+  width: 8px;
+  margin-right: -4px;
+  cursor: col-resize;
+  z-index: 61;
+}
+.lab-grip:hover { background: var(--accent-soft); }
 
 .lab-head {
   display: flex;
@@ -510,6 +559,7 @@ select.field { width: auto; padding: 8px 12px; font-size: 13px; }
 .lab-status { color: var(--ink); }
 .lab-console-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.dot.starting { background: var(--accent); animation: pulse 1.2s infinite; }
 .dot.running { background: var(--accent); animation: pulse 1.2s infinite; }
 .dot.completed { background: var(--green); }
 .dot.failed, .dot.timed_out { background: var(--red); }

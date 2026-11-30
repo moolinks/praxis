@@ -20,13 +20,16 @@ const MODE_HINT: Record<CodeMode, string> = {
   test: '为现有代码补充测试用例（assert 或 pytest 风格），返回完整文件。',
 };
 
-export async function runCodeAgent(input: {
-  mode: CodeMode;
-  code: string;
-  instruction: string;
-  error?: string;
-  lesson?: { title: string; objective: string } | null;
-}): Promise<{ reply: string; code: string; changed: boolean }> {
+export async function runCodeAgent(
+  input: {
+    mode: CodeMode;
+    code: string;
+    instruction: string;
+    error?: string;
+    lesson?: { title: string; objective: string } | null;
+  },
+  signal?: AbortSignal,
+): Promise<{ reply: string; code: string; changed: boolean }> {
   const user = `当前课程：${input.lesson ? `${input.lesson.title}（${input.lesson.objective}）` : '（未关联课程）'}
 
 当前文件：
@@ -41,6 +44,7 @@ ${input.error ? `最近一次运行的错误：\n${input.error.slice(0, 2000)}\n
   const raw = await chatJSON<{ reply?: string; code?: string; changed?: boolean }>(SYSTEM, user, {
     temperature: 0.3,
     maxTokens: 6000,
+    signal,
   });
 
   const code = typeof raw?.code === 'string' && raw.code.trim() ? raw.code : input.code;

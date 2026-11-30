@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
         topic: body.topic,
         text: body.text,
         docs: body.docs,
+        instruction: body.instruction,
         audience: body.audience || '想真正理解原理的成年人',
         depth: body.depth || 'intro',
       },

@@ -124,6 +124,9 @@ async function startProcess(live: LiveRun, spec: RunSpec) {
       env: safePythonEnv(live.workdir) as NodeJS.ProcessEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
+      // POSIX: a new process group so kill(-pid) reaches only this run and
+      // never the Next.js server that spawned it.
+      detached: process.platform !== 'win32',
     });
   } catch (error) {
     finish(live, 'failed', { error: String(error) });
@@ -312,13 +315,27 @@ export function subscribe(id: string, listener: (event: RunEvent) => void): (() 
 }
 
 function killTree(pid: number) {
-  try {
-    if (process.platform === 'win32') {
+  if (process.platform === 'win32') {
+    try {
       spawn('taskkill', ['/F', '/T', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' });
-    } else {
-      process.kill(pid, 'SIGKILL');
+    } catch {
+      /* already gone */
     }
-  } catch {
-    /* already gone */
+    return;
   }
+
+  // POSIX: the child was spawned detached, so it leads its own group.
+  // SIGTERM first, SIGKILL only if it ignores us.
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
+    return;
+  }
+  setTimeout(() => {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      /* exited in time */
+    }
+  }, 1500).unref?.();
 }

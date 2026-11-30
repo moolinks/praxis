@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Block } from '@/lib/types';
 import { CodeBlock } from './code';
-import { Md } from './md';
+import { Md, Rich } from './md';
 import { Viz } from './viz';
 
 const LABEL: Record<string, string> = {
@@ -62,7 +62,11 @@ function renderBody(
 ) {
   switch (block.type) {
     case 'goal':
-      return <p className="goal-text">{block.text}</p>;
+      return (
+        <p className="goal-text">
+          <Rich text={block.text} />
+        </p>
+      );
 
     case 'analogy':
       return (
@@ -77,7 +81,7 @@ function renderBody(
         <div className="paper">
           <Md>{block.text ?? ''}</Md>
           {block.code ? (
-            <CodeBlock code={block.code} caption={block.caption} lessonId={lessonId} onOpenLab={onOpenLab} />
+            <CodeBlock code={block.code} caption={block.caption} lessonId={lessonId} blockId={block.id} onOpenLab={onOpenLab} />
           ) : null}
         </div>
       );
@@ -87,7 +91,7 @@ function renderBody(
         <>
           <Md>{block.text ?? ''}</Md>
           {block.code ? (
-            <CodeBlock code={block.code} lessonId={lessonId} onOpenLab={onOpenLab} />
+            <CodeBlock code={block.code} lessonId={lessonId} blockId={block.id} onOpenLab={onOpenLab} />
           ) : null}
           {block.waste ? (
             <p className="waste">
@@ -102,9 +106,15 @@ function renderBody(
         <ol className="derive">
           {(block.steps ?? []).map((s: any, i: number) => (
             <li key={i}>
-              <div className="derive-title">{s.title}</div>
+              <div className="derive-title">
+                <Rich text={s.title} />
+              </div>
               <Md>{s.text ?? ''}</Md>
-              {s.why ? <p className="why">因为 {s.why}</p> : null}
+              {s.why ? (
+                <p className="why">
+                  因为 <Rich text={s.why} />
+                </p>
+              ) : null}
             </li>
           ))}
         </ol>
@@ -119,8 +129,12 @@ function renderBody(
           <tbody>
             {(block.rows ?? []).map((r: any, i: number) => (
               <tr key={i}>
-                <th>{r.q}</th>
-                <td>{r.a}</td>
+                <th>
+                  <Rich text={r.q} />
+                </th>
+                <td>
+                  <Rich text={r.a} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -135,6 +149,7 @@ function renderBody(
           caption={block.caption}
           runnable={block.runnable !== false}
           lessonId={lessonId}
+          blockId={block.id}
           onOpenLab={onOpenLab}
         />
       );
@@ -146,16 +161,28 @@ function renderBody(
       return <Viz spec={block.spec} />;
 
     case 'complexity':
-      return <p className="complexity">{block.text}</p>;
+      return (
+        <p className="complexity">
+          <Rich text={block.text} />
+        </p>
+      );
 
     case 'pitfall':
       return (
         <div className="pits">
           {(block.items ?? []).map((p: any, i: number) => (
             <div className="pit" key={i}>
-              <p className="pit-wrong">✕ {p.wrong}</p>
-              <p className="pit-right">✓ {p.right}</p>
-              {p.why ? <p className="pit-why">{p.why}</p> : null}
+              <p className="pit-wrong">
+                ✕ <Rich text={p.wrong} />
+              </p>
+              <p className="pit-right">
+                ✓ <Rich text={p.right} />
+              </p>
+              {p.why ? (
+                <p className="pit-why">
+                  <Rich text={p.why} />
+                </p>
+              ) : null}
             </div>
           ))}
         </div>
@@ -168,13 +195,16 @@ function renderBody(
             <div className="hw-item" key={i}>
               <div className="hw-line">
                 <span className="hw-kind">{kindLabel(item.kind)}</span>
-                <span>{item.prompt}</span>
+                <span>
+                  <Rich text={item.prompt} />
+                </span>
               </div>
               {item.hint ? <Hint text={item.hint} /> : null}
               {item.kind === 'code' && item.starter ? (
                 <CodeBlock
                   code={item.starter}
                   editable
+                  blockId={`${block.id}:hw:${i}`}
                   tests={item.tests}
                   lessonId={lessonId}
                   caption="把你的解写在这里再提交"
@@ -197,7 +227,9 @@ function Predict({ block }: { block: Block }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="predict">
-      <p className="predict-q">{block.prompt}</p>
+      <p className="predict-q">
+        <Rich text={block.prompt} />
+      </p>
       {open ? (
         <div className="predict-a">
           <Md>{block.answer ?? ''}</Md>
@@ -207,7 +239,11 @@ function Predict({ block }: { block: Block }) {
           <button onClick={() => setOpen(true)} className="reveal">
             揭晓答案
           </button>
-          {block.hint ? <span className="dim">提示：{block.hint}</span> : null}
+          {block.hint ? (
+            <span className="dim">
+              提示：<Rich text={block.hint} />
+            </span>
+          ) : null}
         </div>
       )}
     </div>
@@ -237,11 +273,9 @@ function Trace({ block }: { block: Block }) {
             {rows.map((r, i) => (
               <tr key={i}>
                 {r.map((cell, j) => (
-                  <td
-                    key={j}
-                    className={!open && j >= columns.length - hidden ? 'masked' : ''}
-                    dangerouslySetInnerHTML={{ __html: inline(String(cell ?? '')) }}
-                  />
+                  <td key={j} className={!open && j >= columns.length - hidden ? 'masked' : ''}>
+                    <Rich text={String(cell ?? '')} />
+                  </td>
                 ))}
               </tr>
             ))}
@@ -266,7 +300,9 @@ function Trace({ block }: { block: Block }) {
 function Hint({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return open ? (
-    <p className="hint">💡 {text}</p>
+    <p className="hint">
+      💡 <Rich text={text} />
+    </p>
   ) : (
     <button className="ghost tiny" onClick={() => setOpen(true)}>
       看提示
@@ -276,9 +312,4 @@ function Hint({ text }: { text: string }) {
 
 function kindLabel(kind: string) {
   return { trace: '手推', why: '理解', variant: '变形', code: '代码' }[kind] ?? kind;
-}
-
-function inline(text: string) {
-  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
 }

@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { highlight } from '@/lib/highlight';
 import type { TestCase } from '@/lib/types';
+import { CodeEditor } from './workspace/code-editor';
 import { usePythonRun } from './use-python-run';
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   caption?: string;
   runnable?: boolean;
   editable?: boolean;
+  blockId?: string;
   tests?: TestCase[];
   stdin?: string;
   lessonId?: string;
@@ -23,7 +25,8 @@ export function CodeBlock({
   lang = 'python',
   caption,
   runnable = true,
-  editable = false,
+  editable = true,
+  blockId,
   tests,
   stdin,
   lessonId,
@@ -32,7 +35,37 @@ export function CodeBlock({
 }: Props) {
   const [source, setSource] = useState(code);
   const [copied, setCopied] = useState(false);
+  const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle');
   const run = usePythonRun(lessonId);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const docName = blockId ? `block:${blockId}` : null;
+
+  // Load this learner's edits for the block, if any.
+  useEffect(() => {
+    if (!editable || !docName || !lessonId) return;
+    fetch(`/api/code/documents?lessonId=${lessonId}&name=${encodeURIComponent(docName)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.document?.content) setSource(d.document.content);
+      })
+      .catch(() => {});
+  }, [docName, editable, lessonId]);
+
+  function change(next: string) {
+    setSource(next);
+    if (!docName || !lessonId) return;
+    if (timer.current) clearTimeout(timer.current);
+    setSaved('saving');
+    timer.current = setTimeout(async () => {
+      await fetch('/api/code/documents', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ lessonId, name: docName, content: next }),
+      }).catch(() => {});
+      setSaved('saved');
+      setTimeout(() => setSaved('idle'), 1400);
+    }, 800);
+  }
 
   async function copy() {
     await navigator.clipboard?.writeText(source);
@@ -42,19 +75,26 @@ export function CodeBlock({
 
   const passed = run.cases?.filter((c) => c.pass).length ?? 0;
   const total = run.cases?.length ?? 0;
+  const edited = source !== code;
 
   return (
     <div className={`code ${compact ? 'code-compact' : ''}`}>
       <div className="code-bar">
         <span className="code-lang">{lang}</span>
         {caption ? <span className="code-caption">{caption}</span> : null}
+        {saved !== 'idle' ? <span className="code-saved">{saved === 'saving' ? '保存中…' : '已保存'}</span> : null}
         <span className="code-actions">
+          {edited ? (
+            <button className="ghost tiny" onClick={() => change(code)} title="丢掉你的改动">
+              恢复原文
+            </button>
+          ) : null}
           <button onClick={copy} className="ghost tiny">
             {copied ? '已复制' : '复制'}
           </button>
           {onOpenLab ? (
             <button className="ghost tiny" onClick={() => onOpenLab(source, caption)}>
-              在工作区打开
+              展开
             </button>
           ) : null}
           {runnable ? (
@@ -63,10 +103,7 @@ export function CodeBlock({
                 ■ 停止
               </button>
             ) : (
-              <button
-                onClick={() => void run.start(source, tests, stdin)}
-                className="run tiny"
-              >
+              <button onClick={() => void run.start(source, tests, stdin)} className="run tiny">
                 {tests?.length ? '提交判题' : '▶ 运行'}
               </button>
             )
@@ -75,12 +112,10 @@ export function CodeBlock({
       </div>
 
       {editable ? (
-        <textarea
-          className="code-edit"
+        <CodeEditor
           value={source}
-          spellCheck={false}
-          onChange={(e) => setSource(e.target.value)}
-          rows={Math.min(18, Math.max(6, source.split('\n').length + 1))}
+          onChange={change}
+          minHeight={Math.min(360, Math.max(110, source.split('\n').length * 20))}
         />
       ) : (
         <pre className="code-pre">

@@ -23,13 +23,16 @@ export async function POST(req: NextRequest) {
       ? get<any>('SELECT title, objective FROM lessons WHERE id = ?', body.lessonId)
       : null;
 
-    const result = await runCodeAgent({
-      mode,
-      code,
-      instruction,
-      error: typeof body?.error === 'string' ? body.error : undefined,
-      lesson: lesson ? { title: lesson.title, objective: lesson.objective } : null,
-    });
+    const result = await runCodeAgent(
+      {
+        mode,
+        code,
+        instruction,
+        error: typeof body?.error === 'string' ? body.error : undefined,
+        lesson: lesson ? { title: lesson.title, objective: lesson.objective } : null,
+      },
+      req.signal,
+    );
 
     let diff = null;
     let stats = null;

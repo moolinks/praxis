@@ -54,6 +54,9 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
 
   const [notes, setNotes] = useState<Note[]>([]);
   const [noteText, setNoteText] = useState('');
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [labWidth, setLabWidth] = useState(480);
+  const dragging = useRef<{ startX: number; startW: number } | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -98,6 +101,33 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
+
+  // Remember the pane width the learner chose.
+  useEffect(() => {
+    const saved = Number(localStorage.getItem('praxis:lab-width'));
+    if (Number.isFinite(saved) && saved >= 380 && saved <= 760) setLabWidth(saved);
+  }, []);
+
+  function beginResize(e: React.MouseEvent) {
+    e.preventDefault();
+    dragging.current = { startX: e.clientX, startW: labWidth };
+    const onMove = (ev: MouseEvent) => {
+      const drag = dragging.current;
+      if (!drag) return;
+      setLabWidth(Math.min(760, Math.max(380, drag.startW - (ev.clientX - drag.startX))));
+    };
+    const onUp = () => {
+      dragging.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setLabWidth((w) => {
+        localStorage.setItem('praxis:lab-width', String(w));
+        return w;
+      });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
 
   useEffect(() => {
     if (status === 'generating') setStep(0);
@@ -235,11 +265,13 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
     setNotes((n) => n.filter((x) => x.id !== id));
   }
 
-  const board = useMemo(() => deriveBoard(blocks), [blocks]);
   const lessonNotes = notes.filter((n) => !n.lessonId || n.lessonId === lesson.id);
 
   return (
-    <div className={`reader ${labOpen ? 'lab-open' : ''}`}>
+    <div
+      className={`reader wide ${labOpen ? 'with-lab' : ''}`}
+      style={{ ['--lab-w' as string]: `${labWidth}px` } as React.CSSProperties}
+    >
       <header className="reader-top">
         <div className="crumbs">
           <Link href="/">praxis</Link>
@@ -252,6 +284,9 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
           <span className="dim">
             {lesson.idx + 1}/{total} · {kindLabel(lesson.kind)}
           </span>
+          <button className="ghost" onClick={() => setNotesOpen((o) => !o)}>
+            笔记
+          </button>
           <button className="ghost" onClick={() => setLabOpen(true)} title="⌘⇧J">
             代码实验
           </button>
@@ -329,49 +364,6 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
             {next ? <Link href={`/course/${course.id}/${next.id}`}>{next.title} →</Link> : <span />}
           </nav>
         </main>
-
-        <aside className="notes">
-          <div className="notes-block">
-            <p className="notes-kicker">板书</p>
-            {board.length ? (
-              <ul className="board">
-                {board.map((line, i) => (
-                  <li key={i} dangerouslySetInnerHTML={{ __html: line }} />
-                ))}
-              </ul>
-            ) : (
-              <p className="dim small">生成后会在这里汇总本课要点</p>
-            )}
-          </div>
-
-          <div className="notes-block grow">
-            <p className="notes-kicker">我的笔记</p>
-            <div className="note-list">
-              {lessonNotes.map((n) => (
-                <div className="note" key={n.id}>
-                  <p>{n.content}</p>
-                  <button className="note-x" onClick={() => dropNote(n.id)} title="删除">
-                    ×
-                  </button>
-                </div>
-              ))}
-              {!lessonNotes.length ? <p className="dim small">还没有笔记。边学边记，导出时会带上。</p> : null}
-            </div>
-            <textarea
-              className="note-input"
-              placeholder="记一句：刚才哪里卡住了？"
-              value={noteText}
-              onChange={(e) => setNoteText(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') void addNote();
-              }}
-              rows={3}
-            />
-            <button className="ghost tiny" onClick={addNote}>
-              保存笔记
-            </button>
-          </div>
-        </aside>
       </div>
 
       <div className={`dock ${chatOpen ? 'open' : ''}`}>
@@ -452,6 +444,45 @@ export function LessonReader({ lesson, course, prev, next, total }: Props) {
         </button>
       </div>
 
+      {notesOpen ? (
+        <aside className="notes-drawer">
+          <div className="notes-head">
+            <span>我的笔记</span>
+            <button className="ghost tiny" onClick={() => setNotesOpen(false)}>
+              ✕
+            </button>
+          </div>
+          <div className="note-list">
+            {lessonNotes.map((n) => (
+              <div className="note" key={n.id}>
+                <p>{n.content}</p>
+                <button className="note-x" onClick={() => dropNote(n.id)} title="删除">
+                  ×
+                </button>
+              </div>
+            ))}
+            {!lessonNotes.length ? (
+              <p className="dim small">还没有笔记。边学边记，导出讲义时会带上。</p>
+            ) : null}
+          </div>
+          <textarea
+            className="note-input"
+            placeholder="记一句：刚才哪里卡住了？"
+            value={noteText}
+            onChange={(e) => setNoteText(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') void addNote();
+            }}
+            rows={5}
+          />
+          <button className="run tiny" onClick={addNote}>
+            保存笔记
+          </button>
+        </aside>
+      ) : null}
+
+      {labOpen ? <div className="lab-grip" onMouseDown={beginResize} /> : null}
+
       <CodeLab
         open={labOpen}
         onClose={() => setLabOpen(false)}
@@ -490,21 +521,6 @@ function labelOf(type?: string) {
 
 function kindLabel(kind: string) {
   return { concept: '概念课', algorithm: '算法课', problem: '题目课', paper: '论文课' }[kind] ?? kind;
-}
-
-/** Board = the things worth copying down: template answers and derivation titles. */
-function deriveBoard(blocks: Block[]): string[] {
-  const out: string[] = [];
-  for (const b of blocks) {
-    if (b.type === 'template') {
-      for (const row of b.rows ?? []) out.push(`<b>${escapeHtml(row.q)}</b> → ${escapeHtml(row.a)}`);
-    }
-    if (b.type === 'derive') {
-      for (const s of b.steps ?? []) out.push(`${escapeHtml(s.title)}：${escapeHtml(s.text ?? '')}`);
-    }
-    if (b.type === 'complexity' && b.text) out.push(`<code>${escapeHtml(b.text)}</code>`);
-  }
-  return out.slice(0, 12);
 }
 
 function escapeHtml(s: unknown) {

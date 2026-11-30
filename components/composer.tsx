@@ -76,6 +76,9 @@ export function Composer() {
         signal: controller.signal,
         body: JSON.stringify({
           kind,
+          // The learner's own words always travel with the request, even when
+          // documents are attached: "重点比较这两篇的负采样" must not be lost.
+          instruction: text.trim(),
           topic: kind === 'topic' ? text : undefined,
           text: kind === 'text' ? text : undefined,
           docs: kind === 'docs' ? files.map((f) => ({ title: f.title, text: f.text })) : undefined,

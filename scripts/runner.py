@@ -71,12 +71,17 @@ def emit(payload: dict) -> None:
 
 
 def kill_tree(pid: int) -> None:
+    """Terminate the learner process only.
+
+    The Node parent owns the process group (it spawns us detached), so this
+    must never signal a group: on POSIX that could reach the server process.
+    """
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
                            capture_output=True, timeout=10)
         else:
-            os.killpg(os.getpgid(pid), 9)
+            os.kill(pid, 9)
     except Exception:
         pass
 
