@@ -244,3 +244,5 @@ MIT
 **配置**
 - `pnpm-workspace.yaml` 的 `allowBuilds` 占位符修正为 `true`；
 - `.npmrc` 去掉 BOM。
+
+**课程库按分类归档。** 每门课有一个 `category`，课程库按分类分组渲染；点卡片上的分类名就能改名或移动到别的分类（空值即「未分类」，永远排在最后）。分类逻辑是纯函数 `groupByCategory`，有单元测试覆盖。

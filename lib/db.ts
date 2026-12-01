@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Bump when SCHEMA gains a table or an ALTER is needed. */
-const MIGRATION_LEVEL = 3;
+const MIGRATION_LEVEL = 4;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS courses (
@@ -174,6 +174,9 @@ CREATE TABLE IF NOT EXISTS course_sources (
 /** Additive migrations for databases created before the current schema. */
 function migrate(db: DatabaseSync, from: number) {
   const statements: string[] = [];
+  if (from < 4) {
+    statements.push("ALTER TABLE courses ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+  }
   if (from < 3) {
     statements.push(
       "ALTER TABLE exercises ADD COLUMN slot TEXT NOT NULL DEFAULT ''",
