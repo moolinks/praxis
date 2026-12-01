@@ -38,8 +38,12 @@ export function Sidebar({ initial }: Props) {
     };
   }, [path]);
 
-  const isActive = (href: string) =>
-    href === '/' ? path === '/' : path === href || path.startsWith(href + '/');
+  const isActive = (href: string) => {
+    if (href === '/') return path === '/';
+    // A course page belongs to the library, not to no section at all.
+    if (href === '/library') return path.startsWith('/library') || path.startsWith('/course');
+    return path === href || path.startsWith(href + '/');
+  };
 
   return (
     <aside className="sidebar">

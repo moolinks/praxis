@@ -284,10 +284,18 @@ export function LessonReader({ lesson, course, prev, next, total, exerciseIds: i
           <button className="ghost" onClick={() => setLabOpen(true)} title="⌘⇧J">
             代码实验
           </button>
-          <button className="ghost" onClick={() => exportMarkdown(course.title, lesson, blocks)}>
+          <button className="ghost hide-sm" onClick={() => exportMarkdown(course.title, lesson, blocks)}>
             导出讲义
           </button>
-          <button className="ghost" onClick={() => generate(true)} disabled={status === 'generating'}>
+          <button
+            className="ghost hide-sm"
+            onClick={() => {
+              if (window.confirm('重写会重新生成这一节讲义，你在这节里做的笔记不受影响，但讲义块会被覆盖。继续？')) {
+                void generate(true);
+              }
+            }}
+            disabled={status === 'generating'}
+          >
             重写本课
           </button>
         </div>

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { CategoryPicker } from '@/components/library/category-picker';
+import { CourseGroup } from '@/components/library/course-group';
 import { all } from '@/lib/db';
 import { paths } from '@/lib/links';
 import { existingCategories, groupByCategory, type CourseCard } from '@/lib/library';
@@ -51,36 +52,27 @@ export default function LibraryPage() {
       ) : (
         <div className="library-groups">
           {groups.map((group) => (
-            <section key={group.name} className="library-group">
-              <div className="section-head">
-                <h2>
-                  {group.name}
-                  <span className="group-count">{group.courses.length}</span>
-                </h2>
-              </div>
-
-              <div className="library-grid">
-                {group.courses.map((c) => (
-                  <article key={c.id} className="library-card">
-                    <Link href={paths.course(c.id)} className="library-link">
-                      <span className="library-kind">{sourceLabel(c.sourceKind)}</span>
-                      <span className="library-title">{c.title}</span>
-                      <span className="library-sub">{c.subtitle}</span>
-                      <span className="library-meta">
-                        {c.ready}/{c.total} 节
-                        {c.exercises ? ` · 作业 ${c.mastered}/${c.exercises} 掌握` : ''}
-                      </span>
-                      <span className="library-bar">
-                        <i style={{ width: `${c.total ? Math.round((c.ready / c.total) * 100) : 0}%` }} />
-                      </span>
-                    </Link>
-                    <div className="library-foot">
-                      <CategoryPicker courseId={c.id} category={c.category} suggestions={suggestions} />
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </section>
+            <CourseGroup key={group.name} name={group.name} count={group.courses.length}>
+              {group.courses.map((c) => (
+                <article key={c.id} className="library-card">
+                  <Link href={paths.course(c.id)} className="library-link">
+                    <span className="library-kind">{sourceLabel(c.sourceKind)}</span>
+                    <span className="library-title">{c.title}</span>
+                    <span className="library-sub">{c.subtitle}</span>
+                    <span className="library-meta">
+                      {c.ready}/{c.total} 节
+                      {c.exercises ? ` · 作业 ${c.mastered}/${c.exercises} 掌握` : ''}
+                    </span>
+                    <span className="library-bar">
+                      <i style={{ width: `${c.total ? Math.round((c.ready / c.total) * 100) : 0}%` }} />
+                    </span>
+                  </Link>
+                  <div className="library-foot">
+                    <CategoryPicker courseId={c.id} category={c.category} suggestions={suggestions} />
+                  </div>
+                </article>
+              ))}
+            </CourseGroup>
           ))}
         </div>
       )}

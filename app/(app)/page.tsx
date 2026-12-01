@@ -18,7 +18,11 @@ export default function Home() {
     courses = all(
       `SELECT c.id, c.title, c.subtitle,
               (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id AND l.status = 'ready') AS ready,
-              (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS total
+              (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS total,
+              (SELECT l.title
+                 FROM lesson_progress p JOIN lessons l ON l.id = p.lesson_id
+                WHERE p.course_id = c.id
+                ORDER BY p.visited_at DESC LIMIT 1) AS last_lesson
          FROM courses c ORDER BY COALESCE((SELECT MAX(p.visited_at) FROM lesson_progress p WHERE p.course_id = c.id), c.created_at) DESC LIMIT 3`,
     );
     pending = listExercises({ status: 'todo' }).slice(0, 5);
@@ -53,6 +57,9 @@ export default function Home() {
               <Link key={c.id} href={`/course/${c.id}`} className="continue-card">
                 <span className="continue-title">{c.title}</span>
                 <span className="continue-sub">{c.subtitle}</span>
+                {c.last_lesson ? (
+                  <span className="continue-last">上次：{c.last_lesson}</span>
+                ) : null}
                 <span className="continue-meta">
                   已生成 {c.ready}/{c.total} 节
                 </span>
