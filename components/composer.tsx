@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
 import { classifyInput, INTENT_LABEL, type IntentKind } from '@/lib/input/classify';
+import { paths } from '@/lib/links';
 import { readSse } from '@/lib/sse';
 
 const EXAMPLES = [
@@ -101,7 +102,12 @@ export function Composer() {
         }
       });
 
-      if (courseId) router.push(`/course/${courseId}`);
+      if (courseId) {
+        // Server components (dashboard, sidebar) are cached per route; refresh
+        // before navigating so the new course is visible immediately.
+        router.refresh();
+        router.push(paths.course(courseId));
+      }
       else throw new Error('没有拿到课程 ID');
     } catch (e) {
       if ((e as any)?.name === 'AbortError') setErr('已停止');
