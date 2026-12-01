@@ -197,6 +197,9 @@ async function startProcess(live: LiveRun, spec: RunSpec) {
 }
 
 function handleLine(live: LiveRun, line: string) {
+  // After a finish/cancel the runner may still flush buffered lines; they must
+  // not be persisted or the event table floods after the run is already over.
+  if (live.status !== 'running') return;
   let event: any;
   try {
     event = JSON.parse(line);

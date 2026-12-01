@@ -81,7 +81,17 @@ export function ExerciseView({ exercise, attempts: initialAttempts, messages: in
       const res = await fetch(`/api/exercises/${exercise.id}/attempts`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ answer }),
+        body: JSON.stringify({
+          answer,
+          evidence: isCode
+            ? {
+                stdout: run.stdout,
+                stderr: run.stderr,
+                exitCode: run.status === 'completed' ? 0 : 1,
+                cases: run.cases,
+              }
+            : undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? '提交失败');

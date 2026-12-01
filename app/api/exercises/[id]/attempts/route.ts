@@ -17,7 +17,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (answer.length > 20000) return NextResponse.json({ error: '答案太长了' }, { status: 400 });
 
   try {
-    const result = await submitAttempt(id, answer);
+    const evidence = body?.evidence && typeof body.evidence === 'object' ? body.evidence : undefined;
+    const result = await submitAttempt(id, answer, evidence);
     return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(

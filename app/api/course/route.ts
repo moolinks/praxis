@@ -1,6 +1,6 @@
 import { type NextRequest } from 'next/server';
 import { buildBrief } from '@/lib/brief';
-import { now, run, uid } from '@/lib/db';
+import { now, run, tx, uid } from '@/lib/db';
 import { buildOutline } from '@/lib/lesson';
 import { sseResponse } from '@/lib/sse';
 import type { SourceKind } from '@/lib/types';
@@ -48,31 +48,33 @@ export async function POST(req: NextRequest) {
     const courseId = uid('c_');
     const ts = now();
 
-    run(
-      `INSERT INTO courses (id, title, subtitle, source_kind, audience, brief, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      courseId,
-      brief.title,
-      brief.subtitle ?? '',
-      kind,
-      brief.audience,
-      JSON.stringify(brief),
-      ts,
-    );
-
-    for (const lesson of lessons) {
+    tx(() => {
       run(
-        `INSERT INTO lessons (id, course_id, idx, title, objective, kind, blocks, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, '[]', 'pending', ?)`,
-        lesson.id,
+        `INSERT INTO courses (id, title, subtitle, source_kind, audience, brief, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         courseId,
-        lesson.idx,
-        lesson.title,
-        lesson.objective,
-        lesson.kind,
+        brief.title,
+        brief.subtitle ?? '',
+        kind,
+        brief.audience,
+        JSON.stringify(brief),
         ts,
       );
-    }
+
+      for (const lesson of lessons) {
+        run(
+          `INSERT INTO lessons (id, course_id, idx, title, objective, kind, blocks, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, '[]', 'pending', ?)`,
+          lesson.id,
+          courseId,
+          lesson.idx,
+          lesson.title,
+          lesson.objective,
+          lesson.kind,
+          ts,
+        );
+      }
+    });
 
     send('phase', { phase: 'done', label: '已保存', progress: 100 });
     send('done', { id: courseId, brief, lessons });

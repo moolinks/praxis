@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { LessonReader } from '@/components/reader';
-import { all, get } from '@/lib/db';
+import { all, get, now, run } from '@/lib/db';
 import { materializeExercises } from '@/lib/exercises';
 import type { Block, Brief } from '@/lib/types';
 
@@ -35,6 +35,18 @@ export default async function LessonPage({
     );
   } catch {
     /* exercises are a convenience; never block the lesson */
+  }
+
+  // Remember where the learner actually was, not when the course was created.
+  try {
+    run(
+      "INSERT INTO lesson_progress (lesson_id, course_id, visited_at, completed) VALUES (?, ?, ?, 0) ON CONFLICT(lesson_id) DO UPDATE SET visited_at = excluded.visited_at",
+      lessonId,
+      id,
+      now(),
+    );
+  } catch {
+    /* progress is best effort */
   }
 
   return (

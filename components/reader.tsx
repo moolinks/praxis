@@ -209,34 +209,20 @@ export function LessonReader({ lesson, course, prev, next, total, exerciseIds: i
       });
       if (!res.body) throw new Error('无响应');
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split('\n\n');
-        buffer = frames.pop() ?? '';
-        for (const frame of frames) {
-          const ev = /event:\s*(\w+)/.exec(frame)?.[1];
-          const dataLine = /data:\s*(.*)/.exec(frame)?.[1];
-          if (!ev || !dataLine) continue;
-          const data = JSON.parse(dataLine);
-          if (ev === 'delta') {
-            reply += data.text;
-            setStreaming(reply);
-          } else if (ev === 'done') {
-            setBlocks(data.blocks);
-            setMessages((m) => [...m, { role: 'assistant', text: data.reply || reply }]);
-            setStreaming('');
-          } else if (ev === 'error') {
-            setMessages((m) => [...m, { role: 'assistant', text: `出错了：${data.message}` }]);
-            setStreaming('');
-          }
+      // Same SSE reader the lesson generator uses — one parser for every stream.
+      await readSse(res, (ev, data) => {
+        if (ev === 'delta') {
+          reply += data.text;
+          setStreaming(reply);
+        } else if (ev === 'done') {
+          setBlocks(data.blocks);
+          setMessages((m) => [...m, { role: 'assistant', text: data.reply || reply }]);
+          setStreaming('');
+        } else if (ev === 'error') {
+          setMessages((m) => [...m, { role: 'assistant', text: `出错了：${data.message}` }]);
+          setStreaming('');
         }
-      }
+      });
     } catch (e) {
       if ((e as any)?.name === 'AbortError') {
         setMessages((m) => [...m, { role: 'assistant', text: reply ? `${reply}\n\n（已停止）` : '（已停止）' }]);

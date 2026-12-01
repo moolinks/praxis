@@ -229,7 +229,18 @@ export function saveDraft(exerciseId: string, draft: string) {
   run('UPDATE exercises SET draft = ? WHERE id = ?', draft.slice(0, 40_000), exerciseId);
 }
 
-export async function submitAttempt(exerciseId: string, answer: string) {
+export interface RunEvidence {
+  stdout?: string;
+  stderr?: string;
+  exitCode?: number;
+  cases?: { name?: string; pass: boolean; got: unknown; expect: unknown }[];
+}
+
+export async function submitAttempt(
+  exerciseId: string,
+  answer: string,
+  evidence?: RunEvidence,
+) {
   const exercise = getExercise(exerciseId);
   if (!exercise) throw new Error('作业不存在');
 
@@ -248,6 +259,7 @@ export async function submitAttempt(exerciseId: string, answer: string) {
       lesson: exercise.lessonTitle ?? '',
       answer,
       attempts: history.map((a) => ({ answer: a.answer, verdict: a.verdict })),
+      evidence,
       learnerContext: context.text,
     }),
     { temperature: 0.3, maxTokens: 1800 },

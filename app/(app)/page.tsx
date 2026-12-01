@@ -19,7 +19,7 @@ export default function Home() {
       `SELECT c.id, c.title, c.subtitle,
               (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id AND l.status = 'ready') AS ready,
               (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS total
-         FROM courses c ORDER BY c.created_at DESC LIMIT 3`,
+         FROM courses c ORDER BY COALESCE((SELECT MAX(p.visited_at) FROM lesson_progress p WHERE p.course_id = c.id), c.created_at) DESC LIMIT 3`,
     );
     pending = listExercises({ status: 'todo' }).slice(0, 5);
     notes = all(

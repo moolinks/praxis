@@ -292,6 +292,12 @@ export function exerciseEvalUser(input: {
   lesson: string;
   answer: string;
   attempts: { answer: string; verdict?: string | null }[];
+  evidence?: {
+    stdout?: string;
+    stderr?: string;
+    exitCode?: number;
+    cases?: { name?: string; pass: boolean; got: unknown; expect: unknown }[];
+  };
   learnerContext?: string;
 }): string {
   const history = input.attempts.length
@@ -343,4 +349,25 @@ ${last ? `学生上次答案：\n${last.answer.slice(0, 1500)}\n判定：${last.
 ${hist || '（无）'}
 
 学生说：${input.question}`;
+}
+
+function describeEvidence(evidence?: {
+  stdout?: string;
+  stderr?: string;
+  exitCode?: number;
+  cases?: { name?: string; pass: boolean; got: unknown; expect: unknown }[];
+}): string {
+  if (!evidence) return '';
+  const lines: string[] = ['', '学生提交时的运行结果（客观证据，务必参考）：'];
+  if (evidence.cases?.length) {
+    const failed = evidence.cases.filter((c) => !c.pass);
+    lines.push(`- 测试：${evidence.cases.length - failed.length}/${evidence.cases.length} 通过`);
+    for (const c of failed.slice(0, 4)) {
+      lines.push(`  · ${c.name ?? 'case'}：期望 ${String(c.expect)}，实际 ${String(c.got)}`);
+    }
+  }
+  if (typeof evidence.exitCode === 'number') lines.push(`- 退出码：${evidence.exitCode}`);
+  if (evidence.stderr?.trim()) lines.push(`- stderr：${evidence.stderr.trim().slice(0, 800)}`);
+  if (evidence.stdout?.trim()) lines.push(`- stdout：${evidence.stdout.trim().slice(0, 500)}`);
+  return lines.length > 1 ? lines.join('\n') + '\n' : '';
 }
