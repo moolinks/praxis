@@ -101,7 +101,12 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
         autocompletion(),
         python(),
         syntaxHighlighting(CODE_STYLE),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        keymap.of([
+          { key: 'Mod-Enter', run: () => { void start(); return true; } },
+          ...defaultKeymap,
+          ...historyKeymap,
+          indentWithTab,
+        ]),
         placeholderExt('在这里写 Python…'),
         EditorView.theme(
           {
@@ -302,10 +307,6 @@ export function CodeLab({ open, onClose, courseId, lessonId, lessonTitle, seedCo
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !proposal) onClose();
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        e.preventDefault();
-        void start();
-      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

@@ -59,7 +59,7 @@ const schemaFromType: Record<BlockTypeName, z.ZodTypeAny> = {
       .array(
         z
           .object({
-            kind: z.enum(['trace', 'why', 'variant', 'code']),
+            kind: z.enum(['trace', 'why', 'variant', 'code', 'math']),
             prompt: z.string().min(1),
             hint: z.string().optional(),
             starter: z.string().optional(),

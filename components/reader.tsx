@@ -37,7 +37,8 @@ interface Props {
 const STEPS = ['读课程简报', '写讲义块', '校验结构'];
 const PHASE_INDEX: Record<string, number> = { read: 0, draft: 1, validate: 2 };
 
-export function LessonReader({ lesson, course, prev, next, total, exerciseIds }: Props) {
+export function LessonReader({ lesson, course, prev, next, total, exerciseIds: initialExerciseIds }: Props) {
+  const [exerciseIds, setExerciseIds] = useState<Record<string, string>>(initialExerciseIds ?? {});
   const [blocks, setBlocks] = useState<Block[]>(lesson.blocks ?? []);
   const [status, setStatus] = useState(lesson.status);
   const [step, setStep] = useState(0);
@@ -90,11 +91,11 @@ export function LessonReader({ lesson, course, prev, next, total, exerciseIds }:
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('lab') === '1') setLabOpen(true);
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'j') {
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setLabOpen((open) => !open);
       }
-      if (e.key === 'Escape') setLabOpen(false);
+      if (e.key === 'Escape' && document.querySelector('.lab')) setLabOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -153,15 +154,20 @@ export function LessonReader({ lesson, course, prev, next, total, exerciseIds }:
       if (!res.ok || !res.body) throw new Error(`生成失败（${res.status}）`);
 
       let next: Block[] | null = null;
+      let ids: Record<string, string> | null = null;
       let failure = '';
       await readSse(res, (event, data) => {
         if (event === 'phase') setStep(PHASE_INDEX[data.phase] ?? 0);
-        else if (event === 'done') next = data.blocks;
+        else if (event === 'done') {
+          next = data.blocks;
+          ids = data.exerciseIds ?? null;
+        }
         else if (event === 'error') failure = data.message;
       });
 
       if (failure) throw new Error(failure);
       if (!next) throw new Error('没有拿到讲义');
+      if (ids) setExerciseIds(ids);
       setBlocks(next);
       setStatus('ready');
     } catch (e) {

@@ -1,6 +1,7 @@
 import { uid } from './db';
 import { chatJSON } from './llm';
 import { lessonSystem, lessonUser, OUTLINE_SYSTEM, outlineUser } from './prompts';
+import { buildLearnerContext } from './ai/context';
 import { validateBlocks } from './schema';
 import type { Block, Brief, LessonMeta } from './types';
 
@@ -30,7 +31,7 @@ export async function buildBlocks(
   signal?: AbortSignal,
 ): Promise<Block[]> {
   const system = lessonSystem();
-  const user = lessonUser({ brief, lesson, previous });
+  const user = lessonUser({ brief, lesson, previous, learner: buildLearnerContext({ task: 'lesson', lessonId: lesson.id }).text });
 
   const first = await chatJSON<any>(system, user, { temperature: 0.5, maxTokens: 8000, signal });
   let { blocks, problems } = validateBlocks(first?.blocks);

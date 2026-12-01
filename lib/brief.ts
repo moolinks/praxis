@@ -5,6 +5,7 @@ import {
   briefTextUser,
   briefTopicUser,
 } from './prompts';
+import { buildLearnerContext } from './ai/context';
 import { BriefSchema } from './schema';
 import type { Brief, SourceKind } from './types';
 
@@ -28,15 +29,17 @@ const DEPTH_LABEL = {
 export async function buildBrief(input: BriefInput, signal?: AbortSignal): Promise<Brief> {
   const audience = `${input.audience}（${DEPTH_LABEL[input.depth]}）`;
 
+  const learner = buildLearnerContext({ task: 'course' }).text;
+
   let user: string;
   if (input.kind === 'topic') {
     if (!input.topic?.trim()) throw new Error('请输入一个主题');
-    user = briefTopicUser({ topic: input.topic.trim(), audience, depth: input.depth });
+    user = briefTopicUser({ topic: input.topic.trim(), audience, depth: input.depth, learner });
   } else if (input.kind === 'text') {
     if (!input.text?.trim() || input.text.trim().length < 30) {
       throw new Error('请粘贴至少 30 个字的文本');
     }
-    user = briefTextUser({ text: input.text.trim(), audience, depth: input.depth });
+    user = briefTextUser({ text: input.text.trim(), audience, depth: input.depth, learner });
   } else {
     if (!input.docs?.length) throw new Error('请至少上传一份文档');
     user = briefDocsUser({
@@ -44,6 +47,7 @@ export async function buildBrief(input: BriefInput, signal?: AbortSignal): Promi
       instruction: input.instruction,
       audience,
       depth: input.depth,
+      learner,
     });
   }
 

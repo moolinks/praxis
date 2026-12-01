@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Bump when SCHEMA gains a table or an ALTER is needed. */
-const MIGRATION_LEVEL = 2;
+const MIGRATION_LEVEL = 3;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS courses (
@@ -45,13 +45,6 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_lesson ON messages(lesson_id, created_at);
-CREATE TABLE IF NOT EXISTS runs (
-  id TEXT PRIMARY KEY,
-  lesson_id TEXT,
-  code TEXT NOT NULL,
-  result TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
 
 /* ---- execution: a run is a first-class, cancellable task -------------- */
 CREATE TABLE IF NOT EXISTS code_runs (
@@ -99,10 +92,15 @@ CREATE TABLE IF NOT EXISTS exercises (
   lesson_id TEXT NOT NULL,
   block_id TEXT NOT NULL,
   idx INTEGER NOT NULL,
+  slot TEXT NOT NULL DEFAULT '',
   type TEXT NOT NULL,
   prompt TEXT NOT NULL,
   hints TEXT NOT NULL DEFAULT '[]',
   reference TEXT,
+  starter TEXT,
+  tests TEXT NOT NULL DEFAULT '[]',
+  draft TEXT,
+  archived INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'not_started',
   created_at INTEGER NOT NULL,
   UNIQUE (lesson_id, block_id, idx)
@@ -154,7 +152,48 @@ CREATE TABLE IF NOT EXISTS profile_memories (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS sources (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  filename TEXT,
+  mime TEXT,
+  content_hash TEXT,
+  extracted_text TEXT NOT NULL,
+  chars INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS course_sources (
+  course_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY (course_id, source_id)
+);
 `;
+
+/** Additive migrations for databases created before the current schema. */
+function migrate(db: DatabaseSync, from: number) {
+  const statements: string[] = [];
+  if (from < 3) {
+    statements.push(
+      "ALTER TABLE exercises ADD COLUMN slot TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE exercises ADD COLUMN starter TEXT",
+      "ALTER TABLE exercises ADD COLUMN tests TEXT NOT NULL DEFAULT '[]'",
+      'ALTER TABLE exercises ADD COLUMN draft TEXT',
+      'ALTER TABLE exercises ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+    );
+  }
+  for (const sql of statements) {
+    try {
+      db.exec(sql);
+    } catch {
+      /* already present */
+    }
+  }
+}
+
+/** Indexes that depend on migrated columns, created after migrate(). */
+const POST_MIGRATION_INDEXES = 'CREATE INDEX IF NOT EXISTS exercises_slot ON exercises(lesson_id, slot)';
 
 function open(): DatabaseSync {
   const dir = join(process.cwd(), 'data');
@@ -165,13 +204,12 @@ function open(): DatabaseSync {
   db.exec('PRAGMA busy_timeout = 4000');
   db.exec('PRAGMA foreign_keys = ON');
 
-  // Schema is additive and idempotent; `user_version` records the level so
-  // future ALTERs have a place to live. Bump MIGRATION_LEVEL when adding one.
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as {
     user_version: number;
   };
+  db.exec(SCHEMA);
   if (version < MIGRATION_LEVEL) {
-    db.exec(SCHEMA);
+    migrate(db, version);
     db.exec(`PRAGMA user_version = ${MIGRATION_LEVEL}`);
   }
 
@@ -199,6 +237,23 @@ export function get<T = any>(sql: string, ...params: any[]): T | undefined {
 
 export function run(sql: string, ...params: any[]) {
   return db.prepare(sql).run(...params);
+}
+
+/** Run several writes atomically. */
+export function tx<T>(fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* nothing to roll back */
+    }
+    throw error;
+  }
 }
 
 export function now() {

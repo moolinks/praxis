@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { all, get, now, run as dbRun, uid } from '@/lib/db';
 import { safePythonEnv } from './env';
@@ -42,6 +43,8 @@ interface LiveRun {
   child?: ChildProcess;
   workdir: string;
   outputChars: number;
+  pendingOut: string;
+  flushTimer?: ReturnType<typeof setTimeout> | null;
   seq: number;
   finishedAt?: number;
 }
@@ -50,7 +53,7 @@ const g = globalThis as unknown as { __praxisRuns?: Map<string, LiveRun> };
 const runs: Map<string, LiveRun> = g.__praxisRuns ?? (g.__praxisRuns = new Map());
 
 const MAX_CONCURRENT = 4;
-const MAX_OUTPUT_CHARS = 120_000;
+const MAX_OUTPUT_CHARS = 200_000;
 const MAX_EVENTS = 800;
 
 export function activeRunCount() {
@@ -92,7 +95,9 @@ export function createRun(spec: RunSpec): string {
   }
 
   const id = uid('run_');
-  const workdir = join(process.cwd(), 'data', 'runs', id);
+  // Outside the project: learner code must not be able to read .env.local or
+  // any other file that ships with the app.
+  const workdir = join(tmpdir(), 'praxis-runs', id);
   mkdirSync(workdir, { recursive: true });
 
   const live: LiveRun = {
@@ -102,6 +107,8 @@ export function createRun(spec: RunSpec): string {
     listeners: new Set(),
     workdir,
     outputChars: 0,
+    pendingOut: '',
+    flushTimer: null,
     seq: 0,
   };
   runs.set(id, live);
@@ -199,9 +206,27 @@ function handleLine(live: LiveRun, line: string) {
   }
 
   if (event.type === 'out' || event.type === 'err') {
-    if (live.outputChars > MAX_OUTPUT_CHARS) return;
-    live.outputChars += String(event.text ?? '').length;
-    push(live, { type: event.type, text: String(event.text ?? ''), at: Date.now() });
+    const chunk = String(event.text ?? '');
+    live.outputChars += chunk.length;
+    if (live.outputChars > MAX_OUTPUT_CHARS) {
+      push(live, {
+        type: 'err',
+        text: `\n[输出超过 ${MAX_OUTPUT_CHARS} 字符，已终止]\n`,
+        at: Date.now(),
+      });
+      const pid = live.child?.pid;
+      live.child = undefined;
+      if (pid) killTree(pid);
+      finish(live, 'failed', { code: 1, error: 'output limit exceeded' });
+      return;
+    }
+    if (event.type === 'err') {
+      push(live, { type: 'err', text: chunk, at: Date.now() });
+    } else {
+      // Coalesce stdout: printing in a loop must not create one row per line.
+      live.pendingOut += chunk;
+      scheduleFlush(live);
+    }
     return;
   }
 
@@ -209,6 +234,21 @@ function handleLine(live: LiveRun, line: string) {
     const status: RunStatus = event.timedOut ? 'timed_out' : event.code === 0 ? 'completed' : 'failed';
     finish(live, status, event);
   }
+}
+
+function scheduleFlush(live: LiveRun) {
+  if (live.flushTimer) return;
+  live.flushTimer = setTimeout(() => {
+    live.flushTimer = null;
+    flushOutput(live);
+  }, 50);
+}
+
+function flushOutput(live: LiveRun) {
+  if (!live.pendingOut) return;
+  const text = live.pendingOut;
+  live.pendingOut = '';
+  push(live, { type: 'out', text, at: Date.now() });
 }
 
 function push(live: LiveRun, event: RunEvent) {
@@ -252,6 +292,11 @@ function finish(
   } = {},
 ) {
   if (live.status !== 'running') return;
+  if (live.flushTimer) {
+    clearTimeout(live.flushTimer);
+    live.flushTimer = null;
+  }
+  flushOutput(live);
   live.status = status;
   live.finishedAt = Date.now();
 
@@ -294,6 +339,11 @@ function finish(
     /* leave it for the OS to clean */
   }
   live.child = undefined;
+
+  // Keep it in memory briefly for late subscribers, then let GC take it.
+  setTimeout(() => {
+    if (runs.get(live.id) === live) runs.delete(live.id);
+  }, 10 * 60 * 1000).unref?.();
 }
 
 export function cancelRun(id: string): boolean {

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Md } from '@/components/md';
 import { all } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +48,9 @@ export default function NotesPage() {
               <ul>
                 {group.items.map((n) => (
                   <li key={n.id} id={n.id} className="note-line">
-                    <p>{n.content}</p>
+                    <div className="note-line-md">
+                      <Md>{n.content}</Md>
+                    </div>
                     <span className="dim small">
                       {n.lesson_title ? (
                         <Link href={`/course/${group.courseId}/${n.lesson_id}`}>{n.lesson_title}</Link>

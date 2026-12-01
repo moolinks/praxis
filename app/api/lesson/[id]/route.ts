@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { all, get, now, run } from '@/lib/db';
+import { syncExercises } from '@/lib/exercises';
 import { buildBlocks } from '@/lib/lesson';
 import { sseResponse } from '@/lib/sse';
 import type { Brief, LessonMeta } from '@/lib/types';
@@ -40,7 +41,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!lesson) throw new Error('课程节不存在');
 
     if (lesson.status === 'ready' && !body?.force) {
-      send('done', { id, blocks: JSON.parse(lesson.blocks), cached: true });
+      const cachedIds = syncExercises(id).ids;
+      send('done', { id, blocks: JSON.parse(lesson.blocks), cached: true, exerciseIds: cachedIds });
       return;
     }
 
@@ -79,6 +81,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       now(),
     );
 
-    send('done', { id, blocks, cached: false });
+    // Homework blocks become exercises immediately, so the practice centre and
+    // the in-lesson links agree with the lesson the moment it is generated.
+    const { ids } = syncExercises(id);
+    send('done', { id, blocks, cached: false, exerciseIds: ids });
   }, req.signal);
 }

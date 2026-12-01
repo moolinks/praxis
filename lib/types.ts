@@ -62,7 +62,7 @@ export interface TestCase {
 }
 
 export interface HomeworkItem {
-  kind: 'trace' | 'why' | 'variant' | 'code';
+  kind: 'trace' | 'why' | 'variant' | 'code' | 'math';
   prompt: string;
   hint?: string;
   tests?: TestCase[];

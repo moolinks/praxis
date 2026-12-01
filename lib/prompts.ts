@@ -45,8 +45,13 @@ export function briefSystem(): string {
   return `${PERSONA}\n\n【当前任务：学习简报】\n把学习材料转成"可教"的结构化简报。${BRIEF_RULES}\n\n${BRIEF_SCHEMA}`;
 }
 
-export function briefTopicUser(input: { topic: string; audience: string; depth: string }): string {
-  return `学习材料类型：**只有主题，没有素材**。
+export function briefTopicUser(input: {
+  topic: string;
+  audience: string;
+  depth: string;
+  learner?: string;
+}): string {
+  return `${input.learner ?? ''}学习材料类型：**只有主题，没有素材**。
 
 学生给的主题：「${input.topic}」
 学生画像：${input.audience}
@@ -59,8 +64,13 @@ export function briefTopicUser(input: { topic: string; audience: string; depth: 
 4. 不要为了凑数编造论文、名人、数字。sources 留空。`;
 }
 
-export function briefTextUser(input: { text: string; audience: string; depth: string }): string {
-  return `学习材料类型：**用户粘贴的一段文本**。
+export function briefTextUser(input: {
+  text: string;
+  audience: string;
+  depth: string;
+  learner?: string;
+}): string {
+  return `${input.learner ?? ''}学习材料类型：**用户粘贴的一段文本**。
 
 学生画像：${input.audience}
 期望深度：${input.depth}
@@ -83,6 +93,7 @@ export function briefDocsUser(input: {
   instruction?: string;
   audience: string;
   depth: string;
+  learner?: string;
 }): string {
   const body = input.docs
     .map(
@@ -95,7 +106,7 @@ export function briefDocsUser(input: {
     ? `\n学生的额外要求（必须在 concepts / why / assessmentIdeas 里体现，不要忽略）：\n「${input.instruction.trim().slice(0, 1200)}」\n`
     : '';
 
-  return `学习材料类型：**用户上传的 ${input.docs.length} 份文档**。
+  return `${input.learner ?? ''}学习材料类型：**用户上传的 ${input.docs.length} 份文档**。
 
 学生画像：${input.audience}
 期望深度：${input.depth}
@@ -151,7 +162,7 @@ const BLOCK_SPEC = `可用块（数组顺序即页面顺序；标 * 为必须出
   {"type":"viz","spec":{"kind":"matrix|bars|line|graph|steps","title":"图名","data":{...}}}
 * {"type":"complexity","text":"复杂度 + 为什么（均摊/每元素只处理一次/两两比较…）"}
 * {"type":"pitfall","items":[{"wrong":"错误写法或错误理解","right":"正确写法","why":"错在哪"}]}
-* {"type":"homework","items":[{"kind":"trace|why|variant|code","prompt":"…","hint":"…","starter":"def solve(...):  # 可选","tests":[{"name":"case1","args":[1,2],"expect":3}]}]}`;
+* {"type":"homework","items":[{"kind":"trace|why|variant|code|math","prompt":"…","hint":"…","starter":"def solve(...):  # 可选","tests":[{"name":"case1","args":[1,2],"expect":3}]}]}`;
 
 const VIZ_DATA = `viz 的 data 结构：
 - matrix: {"rows":["u1","u2"],"cols":["i1","i2"],"values":[[5,3],[4,0]]}
@@ -191,8 +202,9 @@ export function lessonUser(input: {
   brief: Brief;
   lesson: LessonMeta;
   previous: string[];
+  learner?: string;
 }): string {
-  return `课程简报（节选）：
+  return `${input.learner ?? ''}课程简报（节选）：
 - 主题：${input.brief.title}（${input.brief.subtitle || ''}）
 - 学生：${input.brief.audience}
 - 前置：${input.brief.prerequisites.join('；')}
@@ -276,10 +288,11 @@ export const EXERCISE_EVAL_SYSTEM = `你是苏格拉底式导师，正在批改�
 输出 json：{"verdict":"correct|partial|incorrect","score":0-100,"feedback":"...","question":"...","mastered":false}`;
 
 export function exerciseEvalUser(input: {
-  exercise: { type: string; prompt: string; hints: string[] };
+  exercise: { type: string; prompt: string; hints: string[]; tests?: unknown[] };
   lesson: string;
   answer: string;
   attempts: { answer: string; verdict?: string | null }[];
+  learnerContext?: string;
 }): string {
   const history = input.attempts.length
     ? `\n之前答过 ${input.attempts.length} 次，最近一次判定：${input.attempts.at(-1)?.verdict ?? '—'}。`
@@ -312,6 +325,7 @@ export function exerciseChatUser(input: {
   attempts: { answer: string; verdict?: string | null; score?: number | null }[];
   messages: { role: string; content: string }[];
   question: string;
+  learnerContext?: string;
 }): string {
   const last = input.attempts.at(-1);
   const hist = input.messages
